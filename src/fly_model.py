@@ -38,8 +38,8 @@ class FlyMushroomBody(BaseFlyBrain):
     def __init__(
         self,
         input_dim: int,
-        n_kc: int = 4000,
-        k_in: int = 16,
+        n_kc: int = 8000,
+        k_in: int = 24,
         sparsity: float = 0.05,
         use_spiking: bool = False,
         n_steps: int = 25,
@@ -75,12 +75,9 @@ class FlyMushroomBody(BaseFlyBrain):
 
     @staticmethod
     def _gain_control(X: np.ndarray) -> np.ndarray:
-        """Центрирование и L2-нормализация по каждому стимулу (устойчивость к перепадам освещения)."""
-        X_centered = X - X.mean(axis=1, keepdims=True)
-        norms = np.linalg.norm(X_centered, axis=1, keepdims=True) + 1e-6
-        X_norm = X_centered / norms
-        # Сдвигаем в неотрицательную область, чтобы сохранить смысл частоты спайков
-        return np.maximum(0.0, X_norm)
+        """L2-нормализация по каждому стимулу (устойчивость к яркости без потери знака)."""
+        norms = np.linalg.norm(X, axis=1, keepdims=True) + 1e-6
+        return (X / norms).astype(np.float32)
 
     def _apply_apl_kwta(self, H: np.ndarray) -> np.ndarray:
         """Глобальное торможение APL: оставляет только top-k самых активных KC на каждый стимул."""

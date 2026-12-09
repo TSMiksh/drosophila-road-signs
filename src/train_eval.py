@@ -138,8 +138,8 @@ def main() -> None:
     parser.add_argument("--data-dir", type=str, default="data")
     parser.add_argument("--subset-10", action="store_true", help="Использовать 10 классов вместо всех 43")
     parser.add_argument("--image-size", type=int, default=28, help="Размер сетчатки (омматидиев)")
-    parser.add_argument("--n-kc", type=int, default=4000, help="Число нейронов Kenyon Cells")
-    parser.add_argument("--k-in", type=int, default=16, help="Число связей на 1 KC")
+    parser.add_argument("--n-kc", type=int, default=8000, help="Число нейронов Kenyon Cells")
+    parser.add_argument("--k-in", type=int, default=24, help="Число связей на 1 KC")
     parser.add_argument("--sparsity", type=float, default=0.05, help="Доля активных KC (k-WTA)")
     parser.add_argument("--run-spiking", action="store_true", help="Также прогнать спайковый LIF-режим")
     parser.add_argument("--skip-cnn", action="store_true", help="Пропустить обучение CNN-бейзлайна")
@@ -190,7 +190,7 @@ def main() -> None:
 
     mbon_clf = make_pipeline(
         StandardScaler(with_mean=False),
-        LogisticRegression(C=0.5, max_iter=500),
+        LogisticRegression(alpha=2.0, max_iter=500),
     )
     mbon_clf.fit(Z_train, y_train)
     fly_preds = mbon_clf.predict(Z_test)
@@ -218,7 +218,7 @@ def main() -> None:
         Z_test_snn = fly_snn.encode(X_test_fly)
         snn_clf = make_pipeline(
             StandardScaler(with_mean=False),
-            LogisticRegression(C=0.5, max_iter=500),
+            LogisticRegression(alpha=2.0, max_iter=500),
         )
         snn_clf.fit(Z_train_snn, y_train)
         snn_preds = snn_clf.predict(Z_test_snn)

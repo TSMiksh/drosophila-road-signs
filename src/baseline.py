@@ -20,7 +20,7 @@ def evaluate_raw_linear_baseline(
     """Линейный бейзлайн (LogisticRegression) напрямую по сырым пикселям."""
     clf = make_pipeline(
         StandardScaler(),
-        LogisticRegression(C=0.5, max_iter=max_iter),
+        LogisticRegression(alpha=2.0, max_iter=max_iter),
     )
     clf.fit(X_train_raw, y_train)
     preds = clf.predict(X_test_raw)
