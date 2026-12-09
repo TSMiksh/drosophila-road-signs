@@ -126,6 +126,19 @@
       <div class="badge" id="status-badge"><span class="dot"></span> Загрузка...</div>
     </header>
 
+    <div class="card" id="training-card" style="margin-bottom: 20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+        <div>
+          <span style="color:var(--muted); font-size:0.85rem;">Статус обучения: </span>
+          <strong id="train-stage" style="color:#fff;">Проверка...</strong>
+        </div>
+        <span id="train-detail" style="font-size:0.85rem; color:var(--accent);">—</span>
+      </div>
+      <div class="bar-bg" style="height:10px;">
+        <div class="bar-fill" id="train-progress" style="width:0%; transition: width 0.4s;"></div>
+      </div>
+    </div>
+
     <div class="grid-kpi">
       <div class="card">
         <div class="kpi-label">Лучшая точность (Spiking LIF, 43 класса)</div>
@@ -233,6 +246,16 @@
         document.getElementById("kpi-acc").textContent = `${(bestAcc * 100).toFixed(2)}%`;
         document.getElementById("kpi-f1").textContent = `Macro F1: ${bestF1.toFixed(4)}`;
       }
+
+      const ts = data.training_status || {};
+      const stageEl = document.getElementById("train-stage");
+      const detailEl = document.getElementById("train-detail");
+      const progEl = document.getElementById("train-progress");
+      stageEl.textContent = ts.stage || "Ожидание";
+      detailEl.textContent = ts.detail || (ts.state === "running" ? "Выполняется..." : "Завершено");
+      const pct = Math.max(0, Math.min(100, ts.progress ?? 100));
+      progEl.style.width = `${pct}%`;
+      progEl.style.background = ts.state === "running" ? "var(--amber)" : "var(--green)";
     }
 
     document.getElementById("file-input").addEventListener("change", (e) => {
@@ -269,6 +292,7 @@
     });
 
     loadStatus();
+    setInterval(loadStatus, 3000);
   </script>
 </body>
 </html>

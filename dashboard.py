@@ -18,8 +18,12 @@ _BUNDLE_CACHE: Dict[str, Any] = {}
 
 
 def get_bundle() -> Dict[str, Any]:
-    if "bundle" not in _BUNDLE_CACHE and MODELS_BUNDLE.exists():
+    if not MODELS_BUNDLE.exists():
+        return {}
+    mtime = MODELS_BUNDLE.stat().st_mtime
+    if _BUNDLE_CACHE.get("mtime") != mtime:
         _BUNDLE_CACHE["bundle"] = joblib.load(MODELS_BUNDLE)
+        _BUNDLE_CACHE["mtime"] = mtime
     return _BUNDLE_CACHE.get("bundle", {})
 
 
@@ -42,6 +46,20 @@ def build_status_payload() -> Dict[str, Any]:
     if (RESULTS_DIR / "ablation.json").exists():
         ablation = json.loads((RESULTS_DIR / "ablation.json").read_text(encoding="utf-8"))
 
+    training_status = {"state": "idle", "stage": "Готово / Ожидание", "progress": 100}
+    if (RESULTS_DIR / "training_status.json").exists():
+        try:
+            training_status = json.loads((RESULTS_DIR / "training_status.json").read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
+    connectome = {}
+    if (RESULTS_DIR / "connectome_metrics.json").exists():
+        try:
+            connectome = json.loads((RESULTS_DIR / "connectome_metrics.json").read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
     rb_dir = ROOT_DIR / "data" / "custom_rb"
     rb_classes = 0
     rb_images = 0
@@ -62,6 +80,8 @@ def build_status_payload() -> Dict[str, Any]:
         "num_classes": len(class_names),
         "metrics": metrics,
         "ablation": ablation,
+        "training_status": training_status,
+        "connectome": connectome,
         "rb_custom": {"classes": rb_classes, "images": rb_images},
         "charts": {
             "comparison": (RESULTS_DIR / "comparison.png").exists(),

@@ -7,3 +7,4 @@ models/*.joblib
 *.egg-info/
 .DS_Store
 Thumbs.db
+external/

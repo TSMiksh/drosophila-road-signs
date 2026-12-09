@@ -155,3 +155,125 @@ def load_custom_rb_folder(
         raise ValueError(f"В папке {root} не найдено изображений форматов {exts}.")
 
     return images, labels
+
+
+RTSD_CLASS_NAMES: Dict[str, str] = {
+    "5_19_1": "5.19.1 / 5.16.1 Пешеходный переход",
+    "5_19_2": "5.19.2 Пешеходный переход (лев.)",
+    "2_1": "2.1 Главная дорога",
+    "2_4": "2.4 Уступите дорогу",
+    "2_5": "2.5 Движение без остановки запрещено (STOP)",
+    "3_1": "3.1 Въезд запрещён (Кирпич)",
+    "3_2": "3.2 Движение запрещено",
+    "3_20": "3.20 Обгон запрещён",
+    "3_24_n20": "3.24 Ограничение 20 км/ч",
+    "3_24_n40": "3.24 Ограничение 40 км/ч",
+    "3_24_n50": "3.24 Ограничение 50 км/ч",
+    "3_24_n60": "3.24 Ограничение 60 км/ч",
+    "3_27": "3.27 Остановка запрещена",
+    "3_28": "3.28 Стоянка запрещена",
+    "4_1_1": "4.1.1 Движение прямо",
+    "4_1_4": "4.1.4 Движение прямо или направо",
+    "4_2_1": "4.2.1 Объезд препятствия справа",
+    "4_2_3": "4.2.3 Объезд препятствия справа или слева",
+    "5_5": "5.5 Дорога с односторонним движением",
+    "5_15_1": "5.15.1 Направления движения по полосам",
+    "5_15_2": "5.15.2 Направление движения по полосе",
+    "5_15_3": "5.15.3 Начало полосы",
+    "5_15_5": "5.15.5 Конец полосы",
+    "5_16": "5.16 Место остановки автобуса/троллейбуса",
+    "5_20": "5.20 Искусственная неровность",
+    "6_4": "6.4 Парковка (Место стоянки)",
+    "6_16": "6.16 Стоп-линия",
+    "1_17": "1.17 Искусственная неровность (предупр.)",
+    "1_22": "1.22 Пешеходный переход (предупр.)",
+    "1_23": "1.23 Дети",
+    "1_25": "1.25 Дорожные работы",
+    "7_3": "7.3 АЗС",
+    "8_2_1": "8.2.1 Зона действия",
+}
+
+
+def load_rtsd_cis(
+    parquet_path: str = "data/rtsd_cleaned.parquet",
+    min_samples_per_class: int = 40,
+    max_per_class: int = 350,
+    test_size: float = 0.2,
+    seed: int = 42,
+) -> Tuple[List[Image.Image], np.ndarray, List[Image.Image], np.ndarray, Dict[int, str]]:
+    """Загружает датасет СНГ (RTSD / ГОСТ / СТБ РБ) из parquet."""
+    import io
+    import pandas as pd
+    from sklearn.model_selection import train_test_split
+
+    df = pd.read_parquet(parquet_path)
+    counts = df["sign_class"].value_counts()
+    valid_classes = sorted(counts[counts >= min_samples_per_class].index.tolist())
+    df = df[df["sign_class"].isin(valid_classes)].copy()
+
+    # Балансировка: ограничиваем сверху max_per_class на класс (совместимо с pandas 3.x)
+    df = (
+        df.sample(frac=1.0, random_state=seed)
+        .groupby("sign_class", sort=False)
+        .head(max_per_class)
+        .reset_index(drop=True)
+    )
+
+    class_to_id = {cls_name: i for i, cls_name in enumerate(valid_classes)}
+    id_to_name = {
+        i: RTSD_CLASS_NAMES.get(cls_name, f"СНГ {cls_name.replace('_', '.')}")
+        for cls_name, i in class_to_id.items()
+    }
+
+    images: List[Image.Image] = []
+    labels: List[int] = []
+    for _, row in df.iterrows():
+        raw_bytes = row["image"]["bytes"]
+        with Image.open(io.BytesIO(raw_bytes)) as im:
+            images.append(im.convert("RGB"))
+        labels.append(class_to_id[row["sign_class"]])
+
+    y = np.array(labels, dtype=np.int64)
+    idx = np.arange(len(images))
+    tr_idx, te_idx = train_test_split(idx, test_size=test_size, stratify=y, random_state=seed)
+
+    X_train = [images[i] for i in tr_idx]
+    X_test = [images[i] for i in te_idx]
+    return X_train, y[tr_idx], X_test, y[te_idx], id_to_name
+
+
+def load_belgium_tsc(
+    base_dir: str = "data/belgium_tsc",
+    max_per_class: int = 350,
+    seed: int = 42,
+) -> Tuple[List[Image.Image], np.ndarray, List[Image.Image], np.ndarray, Dict[int, str]]:
+    """Загружает европейский датасет BelgiumTSC (62 класса)."""
+    rng = np.random.default_rng(seed)
+    root = Path(base_dir)
+    train_root = root / "Training"
+    test_root = root / "Testing"
+
+    class_dirs = sorted(d.name for d in train_root.iterdir() if d.is_dir())
+    cls_to_id = {name: i for i, name in enumerate(class_dirs)}
+    id_to_name = {i: f"EU-BE Class {name}" for name, i in cls_to_id.items()}
+
+    def _read_split(split_root: Path):
+        imgs: List[Image.Image] = []
+        lbls: List[int] = []
+        for cname in class_dirs:
+            cdir = split_root / cname
+            if not cdir.exists():
+                continue
+            files = sorted(p for p in cdir.iterdir() if p.suffix.lower() in {".ppm", ".png", ".jpg", ".jpeg"})
+            if len(files) > max_per_class:
+                chosen = rng.choice(len(files), size=max_per_class, replace=False)
+                files = [files[i] for i in chosen]
+            for p in files:
+                with Image.open(p) as im:
+                    imgs.append(im.convert("RGB"))
+                lbls.append(cls_to_id[cname])
+        return imgs, np.array(lbls, dtype=np.int64)
+
+    X_tr, y_tr = _read_split(train_root)
+    X_te, y_te = _read_split(test_root)
+    return X_tr, y_tr, X_te, y_te, id_to_name
