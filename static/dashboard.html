@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drosophila Brain Lab — Статус мухи</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131a2a;
+      --border: #1f2a44;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .container { max-width: 1280px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.5rem; display: flex; align-items: center; gap: 10px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      background: rgba(52, 211, 153, 0.12);
+      color: var(--green);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .grid-kpi {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .kpi-label { color: var(--muted); font-size: 0.85rem; margin-bottom: 6px; }
+    .kpi-val { font-size: 1.7rem; font-weight: 700; color: #fff; }
+    .kpi-sub { font-size: 0.8rem; color: var(--accent); margin-top: 4px; }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 960px) { .two-col { grid-template-columns: 1fr; } }
+
+    h2 { margin: 0 0 14px 0; font-size: 1.1rem; color: #fff; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .highlight-row td { color: var(--green); font-weight: 600; }
+
+    .upload-box {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s;
+      margin-bottom: 14px;
+    }
+    .upload-box:hover { border-color: var(--accent); }
+    .views-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 14px 0;
+    }
+    .view-item { text-align: center; }
+    .view-item img {
+      width: 100%;
+      max-width: 120px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      image-rendering: pixelated;
+    }
+    .view-item span { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 4px; }
+
+    .pred-bar { margin-bottom: 8px; }
+    .pred-head { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 3px; }
+    .bar-bg { height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); border-radius: 4px; }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+    .chart-card img { width: 100%; border-radius: 8px; background: #fff; }
+    .roadmap { list-style: none; padding: 0; margin: 0; }
+    .roadmap li { padding: 6px 0; font-size: 0.9rem; display: flex; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🪰 Drosophila Brain Lab — Панель статуса</h1>
+      <div class="badge" id="status-badge"><span class="dot"></span> Загрузка...</div>
+    </header>
+
+    <div class="grid-kpi">
+      <div class="card">
+        <div class="kpi-label">Лучшая точность (Spiking LIF, 43 класса)</div>
+        <div class="kpi-val" id="kpi-acc">—</div>
+        <div class="kpi-sub" id="kpi-f1">Macro F1: —</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Нейроны Kenyon Cells (KC)</div>
+        <div class="kpi-val" id="kpi-kc">—</div>
+        <div class="kpi-sub" id="kpi-kin">Связей на нейрон: —</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Разреженность APL (k-WTA)</div>
+        <div class="kpi-val" id="kpi-sparsity">—</div>
+        <div class="kpi-sub">Активных нейронов на стимул</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">База знаков РБ (custom_rb)</div>
+        <div class="kpi-val" id="kpi-rb">0 фото</div>
+        <div class="kpi-sub" id="kpi-rb-sub">Готова к дообучению через finetune_rb.py</div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <h2>📊 Сводка моделей (последний прогон)</h2>
+        <table>
+          <thead>
+            <tr><th>Модель</th><th>Accuracy</th><th>Macro F1</th></tr>
+          </thead>
+          <tbody id="metrics-tbody"></tbody>
+        </table>
+
+        <h2 style="margin-top: 22px;">🗺️ Прогресс по goal.md</h2>
+        <ul class="roadmap">
+          <li>✅ Этап 0–1: Окружение, GTSRB + адаптация под омматидии 28×28</li>
+          <li>✅ Этап 2–3: Кодирование в спайки (Poisson + LIF) и Зрительная доля (ON/OFF + Lobula)</li>
+          <li>✅ Этап 4: Обучение декодера MBON и прогон на всех 43 классах</li>
+          <li>✅ Этап 5: Бейзлайны, абляции (шум + k-WTA) и t-SNE</li>
+          <li>🔄 Этап 6+: Дообучение на реальных фото РБ / интеграция коннектома FlyWire</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>🔬 Живой тест глаза и мозга мухи</h2>
+        <div class="upload-box" onclick="document.getElementById('file-input').click()">
+          Нажми или перетащи сюда картинку дорожного знака (.jpg / .png)
+          <input type="file" id="file-input" accept="image/*" style="display:none" />
+        </div>
+        <div id="predict-result" style="display:none">
+          <div style="font-size:0.85rem; color:var(--muted);">
+            Активных Kenyon Cells: <strong id="pred-kc" style="color:var(--green)">—</strong>
+          </div>
+          <div class="views-grid">
+            <div class="view-item"><img id="v-omm" /><span>Омматидии 28×28</span></div>
+            <div class="view-item"><img id="v-lam" /><span>Ламина ON/OFF</span></div>
+            <div class="view-item"><img id="v-lob" /><span>Лобула (границы)</span></div>
+          </div>
+          <div id="pred-bars"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="card chart-card"><h2>Сравнение моделей</h2><img src="/results/comparison.png" alt="Comparison" /></div>
+      <div class="card chart-card"><h2>Устойчивость к шуму и k-WTA</h2><img src="/results/ablation_study.png" alt="Ablation" /></div>
+      <div class="card chart-card"><h2>t-SNE активаций Kenyon Cells</h2><img src="/results/kc_activations_tsne.png" alt="t-SNE" /></div>
+      <div class="card chart-card"><h2>Матрица ошибок</h2><img src="/results/confusion_matrix.png" alt="Confusion Matrix" /></div>
+    </div>
+  </div>
+
+  <script>
+    async function loadStatus() {
+      const res = await fetch("/api/status");
+      const data = await res.json();
+
+      const badge = document.getElementById("status-badge");
+      badge.innerHTML = data.model_loaded
+        ? `<span class="dot"></span> Модель активна • ${data.num_classes} классов • ${data.n_kc} KC`
+        : `⚠️ Модель не обучена`;
+
+      document.getElementById("kpi-kc").textContent = data.n_kc.toLocaleString("ru-RU");
+      document.getElementById("kpi-kin").textContent = `Связей на нейрон: ${data.k_in}`;
+      const spPct = Math.round(data.sparsity * 100);
+      document.getElementById("kpi-sparsity").textContent = `${spPct}% (${Math.round(data.n_kc * data.sparsity)})`;
+      document.getElementById("kpi-rb").textContent = `${data.rb_custom.images} фото`;
+      document.getElementById("kpi-rb-sub").textContent = data.rb_custom.classes > 0
+        ? `Классов РБ: ${data.rb_custom.classes}`
+        : "Положи фото в data/custom_rb/<класс>/";
+
+      const tbody = document.getElementById("metrics-tbody");
+      tbody.innerHTML = "";
+      let bestAcc = 0, bestF1 = 0;
+      for (const [name, m] of Object.entries(data.metrics || {})) {
+        const tr = document.createElement("tr");
+        if (name.includes("Spiking")) tr.className = "highlight-row";
+        tr.innerHTML = `<td>${name}</td><td>${(m.accuracy * 100).toFixed(2)}%</td><td>${m.macro_f1.toFixed(4)}</td>`;
+        tbody.appendChild(tr);
+        if (name.includes("Fly Brain") && m.accuracy > bestAcc) {
+          bestAcc = m.accuracy;
+          bestF1 = m.macro_f1;
+        }
+      }
+      if (bestAcc > 0) {
+        document.getElementById("kpi-acc").textContent = `${(bestAcc * 100).toFixed(2)}%`;
+        document.getElementById("kpi-f1").textContent = `Macro F1: ${bestF1.toFixed(4)}`;
+      }
+    }
+
+    document.getElementById("file-input").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const res = await fetch("/api/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: reader.result }),
+        });
+        const pred = await res.json();
+        if (pred.error) { alert(pred.error); return; }
+
+        document.getElementById("predict-result").style.display = "block";
+        document.getElementById("pred-kc").textContent = `${pred.active_kc} / ${pred.total_kc} (${pred.active_pct}%)`;
+        document.getElementById("v-omm").src = pred.views.ommatidia;
+        document.getElementById("v-lam").src = pred.views.lamina_on_off;
+        document.getElementById("v-lob").src = pred.views.lobula_edges;
+
+        const bars = document.getElementById("pred-bars");
+        bars.innerHTML = "";
+        for (const p of pred.top_predictions) {
+          const pct = (p.prob * 100).toFixed(1);
+          bars.innerHTML += `
+            <div class="pred-bar">
+              <div class="pred-head"><span>${p.name}</span><span>${pct}%</span></div>
+              <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>
+            </div>`;
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>
