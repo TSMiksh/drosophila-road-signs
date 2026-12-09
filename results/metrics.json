@@ -1,0 +1,18 @@
+{
+  "Raw Pixels (LogReg)": {
+    "accuracy": 0.915530303030303,
+    "macro_f1": 0.9067898712471033
+  },
+  "Fly Brain (MB k-WTA)": {
+    "accuracy": 0.8253787878787879,
+    "macro_f1": 0.8164666505168114
+  },
+  "Fly Brain (Spiking LIF)": {
+    "accuracy": 0.875,
+    "macro_f1": 0.8679591605517111
+  },
+  "SimpleCNN (ref)": {
+    "accuracy": 0.7147727272727272,
+    "macro_f1": 0.7101821150063188
+  }
+}
