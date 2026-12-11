@@ -56,12 +56,68 @@ GTSRB_CLASS_NAMES: Dict[int, str] = {
 SUBSET_10_IDS = [1, 2, 12, 13, 14, 17, 18, 25, 33, 38]
 
 
+def grouped_split_indices(y, groups, test_size=0.2, seed=42):
+    """Split without sharing physical signs/tracks; require class coverage on both sides."""
+    from sklearn.model_selection import GroupShuffleSplit
+
+    y, groups = np.asarray(y), np.asarray(groups)
+    if y.ndim != 1 or groups.ndim != 1 or len(y) != len(groups) or not len(y):
+        raise ValueError("Expected non-empty aligned one-dimensional labels and groups")
+    if not 0 < test_size < 1:
+        raise ValueError("test_size must be between 0 and 1")
+    classes = np.unique(y)
+    group_counts = {int(c): len(np.unique(groups[y == c])) for c in classes}
+    impossible = [c for c, n in group_counts.items() if n < 2]
+    if impossible:
+        raise ValueError(f"Classes with fewer than two independent groups: {impossible}")
+
+    rng = np.random.default_rng(seed)
+    _, group_ids = np.unique(groups, return_inverse=True)
+    # Most sign tracks contain exactly one class. Split each class independently
+    # to approximate its requested fraction without breaking a track.
+    homogeneous = all(len(np.unique(y[group_ids == g])) == 1 for g in np.unique(group_ids))
+    if homogeneous:
+        test_groups = []
+        for c in classes:
+            gs, counts = np.unique(group_ids[y == c], return_counts=True)
+            best = None
+            for _ in range(32):
+                order = rng.permutation(len(gs))
+                sizes = np.cumsum(counts[order])[:-1]
+                pos = int(np.argmin(np.abs(sizes - test_size * counts.sum())))
+                error = abs(float(sizes[pos]) - test_size * counts.sum())
+                if best is None or error < best[0]:
+                    best = (error, gs[order[:pos + 1]])
+            test_groups.extend(best[1].tolist())
+        mask = np.isin(group_ids, test_groups)
+        train, test = np.flatnonzero(~mask), np.flatnonzero(mask)
+    else:
+        # Mixed-class groups must stay intact. Search only by label coverage
+        # and split proportions, never by model performance.
+        best = None
+        gss = GroupShuffleSplit(n_splits=256, test_size=test_size, random_state=seed)
+        for tr, te in gss.split(y, y, groups=groups):
+            if not (np.array_equal(np.unique(y[tr]), classes) and np.array_equal(np.unique(y[te]), classes)):
+                continue
+            error = np.mean([abs(np.mean(np.isin(np.flatnonzero(y == c), te)) - test_size) for c in classes])
+            if best is None or error < best[0]:
+                best = (error, tr, te)
+        if best is None:
+            raise ValueError("No class-complete group split found; inspect track counts or adjust split")
+        _, train, test = best
+    if np.intersect1d(groups[train], groups[test]).size:
+        raise RuntimeError("Group leakage detected")
+    if not (np.array_equal(np.unique(y[train]), classes) and np.array_equal(np.unique(y[test]), classes)):
+        raise RuntimeError("Class coverage check failed")
+    return train, test
+
+
 def _extract_images_and_labels(
     dataset: GTSRB,
     allowed_classes: Optional[List[int]] = None,
     max_per_class: Optional[int] = None,
     seed: int = 42,
-) -> Tuple[List[Image.Image], np.ndarray]:
+) -> Tuple[List[Image.Image], np.ndarray, np.ndarray]:
     rng = np.random.default_rng(seed)
     class_to_indices: Dict[int, List[int]] = {}
 
@@ -81,12 +137,16 @@ def _extract_images_and_labels(
 
     images: List[Image.Image] = []
     labels: List[int] = []
+    groups: List[str] = []
     for idx in selected_indices:
         img, label = dataset[idx]
         images.append(img.convert("RGB"))
         labels.append(label)
+        # GTSRB training names encode track and frame as TRACK_FRAME.ppm.
+        stem = Path(dataset._samples[idx][0]).stem
+        groups.append(f"{label}:{stem.split('_')[0]}")
 
-    return images, np.array(labels, dtype=np.int64)
+    return images, np.array(labels, dtype=np.int64), np.asarray(groups)
 
 
 def load_gtsrb(
@@ -95,7 +155,8 @@ def load_gtsrb(
     max_train_per_class: Optional[int] = None,
     max_test_per_class: Optional[int] = None,
     seed: int = 42,
-) -> Tuple[List[Image.Image], np.ndarray, List[Image.Image], np.ndarray, Dict[int, str]]:
+    return_groups: bool = False,
+):
     """
     Загружает датасет GTSRB (автоматически скачивает при отсутствии).
     При subset_10=True оставляет 10 базовых классов и перенумеровывает метки 0..9.
@@ -105,10 +166,10 @@ def load_gtsrb(
     test_ds = GTSRB(root=str(root), split="test", download=True)
 
     allowed = SUBSET_10_IDS if subset_10 else None
-    X_train, y_train_raw = _extract_images_and_labels(
+    X_train, y_train_raw, train_groups = _extract_images_and_labels(
         train_ds, allowed_classes=allowed, max_per_class=max_train_per_class, seed=seed
     )
-    X_test, y_test_raw = _extract_images_and_labels(
+    X_test, y_test_raw, _ = _extract_images_and_labels(
         test_ds, allowed_classes=allowed, max_per_class=max_test_per_class, seed=seed
     )
 
@@ -122,7 +183,8 @@ def load_gtsrb(
         y_test = y_test_raw
         class_names = GTSRB_CLASS_NAMES
 
-    return X_train, y_train, X_test, y_test, class_names
+    result = (X_train, y_train, X_test, y_test, class_names)
+    return (*result, train_groups) if return_groups else result
 
 
 def load_custom_rb_folder(
@@ -200,12 +262,11 @@ def load_rtsd_cis(
     max_per_class: int = 350,
     test_size: float = 0.2,
     seed: int = 42,
-) -> Tuple[List[Image.Image], np.ndarray, List[Image.Image], np.ndarray, Dict[int, str]]:
+    return_groups: bool = False,
+):
     """Загружает датасет СНГ (RTSD / ГОСТ / СТБ РБ) из parquet без утечки треков (GroupShuffleSplit по sign_id)."""
     import io
     import pandas as pd
-    from sklearn.model_selection import GroupShuffleSplit
-
     df = pd.read_parquet(parquet_path)
     counts = df["sign_class"].value_counts()
     valid_classes = sorted(counts[counts >= min_samples_per_class].index.tolist())
@@ -227,23 +288,24 @@ def load_rtsd_cis(
 
     images: List[Image.Image] = []
     labels: List[int] = []
-    groups: List[int] = []
+    groups: List[str] = []
     for _, row in df.iterrows():
         raw_bytes = row["image"]["bytes"]
         with Image.open(io.BytesIO(raw_bytes)) as im:
             images.append(im.convert("RGB"))
         labels.append(class_to_id[row["sign_class"]])
-        groups.append(int(row["sign_id"]))
+        if pd.isna(row["sign_id"]):
+            raise ValueError("RTSD sign_id is missing; cannot guarantee a group-safe split")
+        groups.append(str(row["sign_id"]))
 
     y = np.array(labels, dtype=np.int64)
-    g = np.array(groups, dtype=np.int64)
-    idx = np.arange(len(images))
-    gss = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=seed)
-    tr_idx, te_idx = next(gss.split(idx, y, groups=g))
+    g = np.asarray(groups)
+    tr_idx, te_idx = grouped_split_indices(y, g, test_size=test_size, seed=seed)
 
     X_train = [images[i] for i in tr_idx]
     X_test = [images[i] for i in te_idx]
-    return X_train, y[tr_idx], X_test, y[te_idx], id_to_name
+    result = (X_train, y[tr_idx], X_test, y[te_idx], id_to_name)
+    return (*result, g[tr_idx]) if return_groups else result
 
 
 def load_belgium_tsc(

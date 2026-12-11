@@ -10,7 +10,7 @@ from sklearn.metrics import accuracy_score, f1_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from src.dataset import load_gtsrb
+from src.dataset import grouped_split_indices, load_gtsrb
 from src.fly_model import FlyMushroomBody
 from src.preprocessing import OmmatidiaPreprocessor
 
@@ -32,7 +32,7 @@ def main() -> None:
     results_dir.mkdir(parents=True, exist_ok=True)
 
     print("[Ablation] Загрузка 10 классов GTSRB...")
-    X_tr_imgs, y_tr, X_te_imgs, y_te, _ = load_gtsrb(subset_10=True)
+    X_tr_imgs, y_tr, X_te_imgs, y_te, _, groups = load_gtsrb(subset_10=True, return_groups=True)
     prep = OmmatidiaPreprocessor(image_size=28)
 
     X_tr_raw = prep.transform_raw(X_tr_imgs)
@@ -73,11 +73,7 @@ def main() -> None:
         print(f"  Noise std={std:.2f} -> Raw: {acc_raw:.4f} | MB k-WTA: {acc_rate:.4f} | Spiking LIF: {acc_snn:.4f}")
 
     # Разбиваем train на Train (80%) и Validation (20%) для честного подбора гиперпараметров
-    from sklearn.model_selection import train_test_split
-
-    idx_tr, idx_val = train_test_split(
-        np.arange(len(X_tr_fly)), test_size=0.2, stratify=y_tr, random_state=42
-    )
+    idx_tr, idx_val = grouped_split_indices(y_tr, groups, test_size=0.2, seed=42)
     X_sub_tr, y_sub_tr = X_tr_fly[idx_tr], y_tr[idx_tr]
     X_sub_val, y_sub_val = X_tr_fly[idx_val], y_tr[idx_val]
 

@@ -8,7 +8,7 @@ import numpy as np
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split
 
-from src.dataset import load_belgium_tsc, load_gtsrb, load_rtsd_cis
+from src.dataset import grouped_split_indices, load_belgium_tsc, load_gtsrb, load_rtsd_cis
 from src.fly_model import FlyMushroomBody, TorchLinearMBON
 from src.preprocessing import OmmatidiaPreprocessor
 
@@ -33,11 +33,11 @@ def main(seed: int = 42) -> None:
     write_status("running", "1/4 Загрузка датасетов Европа + СНГ", "RTSD + GTSRB + BelgiumTSC", 10)
     print("[1/4] Загрузка объединённой базы: СНГ (RTSD) + Европа (GTSRB + BelgiumTSC)...")
 
-    X_tr_rtsd, y_tr_rtsd, X_te_rtsd, y_te_rtsd, names_rtsd = load_rtsd_cis(
-        min_samples_per_class=40, max_per_class=300, seed=seed
+    X_tr_rtsd, y_tr_rtsd, X_te_rtsd, y_te_rtsd, names_rtsd, groups_rtsd = load_rtsd_cis(
+        min_samples_per_class=40, max_per_class=300, seed=seed, return_groups=True
     )
-    X_tr_gtsrb, y_tr_gtsrb, X_te_gtsrb, y_te_gtsrb, names_gtsrb = load_gtsrb(
-        max_train_per_class=300, max_test_per_class=100, seed=seed
+    X_tr_gtsrb, y_tr_gtsrb, X_te_gtsrb, y_te_gtsrb, names_gtsrb, groups_gtsrb = load_gtsrb(
+        max_train_per_class=300, max_test_per_class=100, seed=seed, return_groups=True
     )
     X_tr_be, y_tr_be, X_te_be, y_te_be, names_be = load_belgium_tsc(
         max_per_class=250, seed=seed
@@ -86,9 +86,16 @@ def main(seed: int = 42) -> None:
     Z_te = fly_brain.encode(X_te_fly)
 
     # Выделяем Validation (15%) для early stopping без утечки в Test
-    idx_tr, idx_val = train_test_split(
-        np.arange(len(Z_tr_all)), test_size=0.15, stratify=y_train_all, random_state=seed
+    tr_r, val_r = grouped_split_indices(y_tr_rtsd, groups_rtsd, test_size=0.15, seed=seed)
+    tr_g, val_g = grouped_split_indices(y_tr_gtsrb, groups_gtsrb, test_size=0.15, seed=seed)
+    # BelgiumTSC loader currently exposes no verified physical-track identifiers.
+    tr_b, val_b = train_test_split(
+        np.arange(len(y_tr_be)), test_size=0.15, stratify=y_tr_be, random_state=seed
     )
+    idx_tr = np.concatenate([tr_r, tr_g + len(y_tr_rtsd), tr_b + len(y_tr_rtsd) + len(y_tr_gtsrb)])
+    idx_val = np.concatenate([val_r, val_g + len(y_tr_rtsd), val_b + len(y_tr_rtsd) + len(y_tr_gtsrb)])
+    if set(np.unique(y_train_all[idx_tr])) != set(class_names) or set(np.unique(y_train_all[idx_val])) != set(class_names):
+        raise ValueError("Train/validation does not cover every declared class")
     Z_tr, y_tr = Z_tr_all[idx_tr], y_train_all[idx_tr]
     Z_val, y_val = Z_tr_all[idx_val], y_train_all[idx_val]
 
@@ -104,11 +111,11 @@ def main(seed: int = 42) -> None:
 
     preds = mbon.predict(Z_te)
     acc = float(accuracy_score(y_test, preds))
-    f1 = float(f1_score(y_test, preds, average="macro"))
+    f1 = float(f1_score(y_test, preds, labels=sorted(class_names), average="macro", zero_division=0))
     acc_cis = float(accuracy_score(y_te_rtsd, mbon.predict(Z_te[: len(y_te_rtsd)])))
 
     print(f"  -> Общая Accuracy ({len(class_names)} классов): {acc:.4f} | Macro F1: {f1:.4f}")
-    print(f"  -> Отдельно на знаках СНГ/РБ (RTSD, GroupShuffleSplit): {acc_cis:.4f}")
+    print(f"  -> Отдельно на знаках СНГ/РБ (RTSD, group split): {acc_cis:.4f}")
 
     offsets = {
         "rtsd": 0,
@@ -126,7 +133,11 @@ def main(seed: int = 42) -> None:
         "sparsity": 0.05,
         "use_spiking": True,
         "n_steps": 20,
-        "rtsd_split": "GroupShuffleSplit(sign_id)",
+        "rtsd_split": "class-complete group split by sign_id (train/val/test)",
+        "validation": {"rtsd": "sign_id", "gtsrb": "track", "belgium": "image-level (track metadata unavailable)"},
+        "train_support": np.bincount(y_tr, minlength=len(class_names)).tolist(),
+        "validation_support": np.bincount(y_val, minlength=len(class_names)).tolist(),
+        "test_support": np.bincount(y_test, minlength=len(class_names)).tolist(),
     }
 
     Path("models").mkdir(exist_ok=True)
