@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+import hashlib
 from pathlib import Path
 from typing import Optional
 
@@ -46,6 +47,8 @@ class FlyMushroomBody(BaseFlyBrain):
         lif_decay: float = 0.85,
         seed: int = 42,
     ):
+        if not (0 < k_in <= input_dim and n_kc > 0 and n_steps > 0 and 0 < sparsity <= 1 and 0 <= lif_decay <= 1):
+            raise ValueError("Invalid Mushroom Body hyperparameters")
         self.input_dim = input_dim
         self.n_kc = n_kc
         self.k_in = k_in
@@ -98,7 +101,6 @@ class FlyMushroomBody(BaseFlyBrain):
 
     def _encode_spiking(self, X_norm: np.ndarray, batch_size: int = 256) -> np.ndarray:
         """Симуляция LIF-нейронов KC с пуассоновским кодированием входа и строгим k-WTA APL."""
-        rng = np.random.default_rng(self.seed + 1)
         n_samples = X_norm.shape[0]
         rates_out = np.zeros((n_samples, self.n_kc), dtype=np.float32)
 
@@ -111,12 +113,24 @@ class FlyMushroomBody(BaseFlyBrain):
             end = min(start + batch_size, n_samples)
             bs = end - start
             p_batch = probs[start:end]
+            # Each stimulus gets a stable independent pseudo-random stream.
+            # Encoding no longer depends on position or batch size.
+            streams = [
+                np.random.default_rng(np.random.SeedSequence([
+                    self.seed + 1, *np.frombuffer(
+                        hashlib.blake2b(row.astype("<f4", copy=False).tobytes(), digest_size=16).digest(),
+                        dtype="<u4"
+                    ).tolist()
+                ]))
+                for row in p_batch
+            ]
             v = np.zeros((bs, self.n_kc), dtype=np.float32)
             spike_counts = np.zeros((bs, self.n_kc), dtype=np.float32)
             row_idx = np.arange(bs)[:, None]
 
             for _ in range(self.n_steps):
-                in_spikes = (rng.random(p_batch.shape) < p_batch).astype(np.float32)
+                uniforms = np.stack([stream.random(self.input_dim, dtype=np.float32) for stream in streams])
+                in_spikes = (uniforms < p_batch).astype(np.float32)
                 current = in_spikes @ self.W_kc
                 v = self.lif_decay * v + current
 

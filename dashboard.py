@@ -112,7 +112,7 @@ def predict_image(img_b64: str) -> Dict[str, Any]:
     # Предобработка и визуализация слоёв глаза мухи
     rgb = prep._resize_to_array(img)
     optic = prep._compute_optic_lobe(rgb)  # (H, W, 6): ON, OFF, 4 edges
-    X_fly = np.concatenate([rgb, optic], axis=-1).reshape(1, -1).astype(np.float32)
+    X_fly = prep.transform_fly([img])
 
     Z = fly_brain.encode(X_fly)
     active_kc = int(np.count_nonzero(Z[0]))
@@ -135,6 +135,7 @@ def predict_image(img_b64: str) -> Dict[str, Any]:
 
     return {
         "top_predictions": top_preds,
+        "activity_definition": "neurons firing at least once over simulation" if getattr(fly_brain, "use_spiking", False) else "nonzero rate features",
         "active_kc": active_kc,
         "total_kc": int(fly_brain.n_kc),
         "active_pct": round(100.0 * active_kc / max(1, fly_brain.n_kc), 2),

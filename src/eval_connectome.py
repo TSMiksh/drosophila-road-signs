@@ -27,14 +27,16 @@ def eval_reservoir(name: str, brain: FlyConnectomeBrain, X_tr: np.ndarray, y_tr:
     f1 = float(f1_score(y_te, preds, average="macro"))
     dt = time.time() - t0
     print(
-        f"[{name}] Синапсов: {brain.n_synapses:,} (Exc: {brain.n_exc:,}, Inh: {brain.n_inh:,}) | "
+        f"[{name}] Neuron-pair edges: {brain.n_connections:,} (Exc: {brain.n_exc:,}, Inh: {brain.n_inh:,}) | "
         f"Mean firing rate: {mean_rate:.4f} | Active neurons: {active_frac*100:.1f}% | "
         f"Acc: {acc:.4f} | Macro F1: {f1:.4f} ({dt:.1f}s)"
     )
     return {
         "accuracy": acc,
         "macro_f1": f1,
-        "n_synapses": brain.n_synapses,
+        "n_connections": brain.n_connections,
+        "absolute_connectivity_weight": brain.absolute_connectivity_weight,
+        "rewired_fraction": brain.rewired_fraction,
         "n_excitatory": brain.n_exc,
         "n_inhibitory": brain.n_inh,
         "active_pct": round(active_frac * 100, 2),

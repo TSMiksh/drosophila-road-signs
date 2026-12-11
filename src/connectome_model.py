@@ -43,26 +43,52 @@ class FlyConnectomeBrain(BaseFlyBrain):
         self.shuffle_edges = shuffle_edges
         self.seed = seed
 
-        self.W_conn, self.input_indices, self.n_synapses, self.n_exc, self.n_inh = self._load_connectome(
+        (self.W_conn, self.input_indices, self.n_connections, self.n_exc, self.n_inh,
+         self.rewired_fraction, self.absolute_connectivity_weight) = self._load_connectome(
             parquet_path, n_neurons, n_input_neurons, syn_scale, shuffle_edges, seed
         )
+        self.n_synapses = self.n_connections  # legacy name; counts neuron-pair edges, not contacts
         self.W_in = self._build_input_projection(input_dim, n_input_neurons, k_in, seed)
 
     @staticmethod
     def _degree_preserving_rewire(
-        pre: np.ndarray, post: np.ndarray, n_swaps: int, seed: int
+        pre: np.ndarray, post: np.ndarray, n_swaps: int, seed: int,
+        weights: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Maslov-Sneppen edge rewiring: сохраняет точные in-degree и out-degree каждого нейрона."""
+        """Swap targets of same-sign edges; preserve signed degrees of a simple graph.
+
+        Existing self-loops are retained, but no new self-loops or parallel
+        edges are introduced. Outgoing edge weights stay with their source.
+        n_swaps counts attempts, not accepted swaps.
+        """
         rng = np.random.default_rng(seed)
         post_new = post.copy()
         m = len(post_new)
         if m < 2:
             return post_new
-        idx1 = rng.integers(0, m, size=n_swaps)
-        idx2 = rng.integers(0, m, size=n_swaps)
-        for a, b in zip(idx1, idx2):
-            if a != b and pre[a] != pre[b] and post_new[a] != post_new[b]:
-                post_new[a], post_new[b] = post_new[b], post_new[a]
+        signs = np.ones(m, dtype=np.int8) if weights is None else np.sign(weights)
+        stride = max(int(pre.max()), int(post.max())) + 1
+        edges = {int(a) * stride + int(b) for a, b in zip(pre, post)}
+        if len(edges) != m:
+            raise ValueError("Rewiring expects unique ordered neuron pairs; aggregate duplicates first")
+        pools = [np.flatnonzero(signs == sign) for sign in (-1, 0, 1)]
+        for pool in pools:
+            if len(pool) < 2:
+                continue
+            attempts = int(round(n_swaps * len(pool) / m))
+            for a, b in zip(rng.choice(pool, size=attempts), rng.choice(pool, size=attempts)):
+                u, v = int(pre[a]), int(post_new[a])
+                x, y = int(pre[b]), int(post_new[b])
+                if u == x or v == y or u == v or x == y or u == y or x == v:
+                    continue
+                new_a, new_b = u * stride + y, x * stride + v
+                if new_a in edges or new_b in edges:
+                    continue
+                edges.remove(u * stride + v)
+                edges.remove(x * stride + y)
+                edges.add(new_a)
+                edges.add(new_b)
+                post_new[a], post_new[b] = y, v
         return post_new
 
     @staticmethod
@@ -73,7 +99,7 @@ class FlyConnectomeBrain(BaseFlyBrain):
         syn_scale: float,
         shuffle_edges: bool,
         seed: int,
-    ) -> Tuple[sparse.csr_matrix, np.ndarray, int, int, int]:
+    ) -> Tuple[sparse.csr_matrix, np.ndarray, int, int, int, float, float]:
         path = Path(parquet_path)
         if not path.exists():
             raise FileNotFoundError(f"Коннектом не найден: {path}")
@@ -102,22 +128,33 @@ class FlyConnectomeBrain(BaseFlyBrain):
 
         pre_sub = pre_mapped[mask]
         post_sub = post_mapped[mask]
-        w_sub = weights[mask] * syn_scale
+        if not np.isfinite(weights).all():
+            raise ValueError("Connectome contains non-finite weights")
+        # Work with unique ordered pairs before rewiring and counting degrees.
+        unscaled = sparse.coo_matrix((weights[mask], (pre_sub, post_sub)), shape=(n_neurons, n_neurons)).tocsr()
+        unscaled.eliminate_zeros()
+        pairs = unscaled.tocoo()
+        pre_sub, post_sub = pairs.row, pairs.col
+        absolute_connectivity_weight = float(np.abs(pairs.data).sum(dtype=np.float64))
+        w_sub = pairs.data * syn_scale
+        rewired_fraction = 0.0
 
         n_exc = int(np.sum(w_sub > 0))
         n_inh = int(np.sum(w_sub < 0))
 
         if shuffle_edges:
+            original_post = post_sub.copy()
             post_sub = FlyConnectomeBrain._degree_preserving_rewire(
-                pre_sub, post_sub, n_swaps=len(post_sub), seed=seed
+                pre_sub, post_sub, n_swaps=5 * len(post_sub), seed=seed, weights=w_sub
             )
+            rewired_fraction = float(np.mean(post_sub != original_post)) if len(post_sub) else 0.0
 
         W_conn = sparse.coo_matrix((w_sub, (pre_sub, post_sub)), shape=(n_neurons, n_neurons)).tocsr()
 
         # Входные нейроны — первые n_input_neurons с самым высоким исходящим трафиком в ядре
         out_deg = np.bincount(pre_sub, minlength=n_neurons)
         input_indices = np.argsort(out_deg)[::-1][:n_input_neurons]
-        return W_conn, input_indices, int(len(w_sub)), n_exc, n_inh
+        return W_conn, input_indices, int(len(w_sub)), n_exc, n_inh, rewired_fraction, absolute_connectivity_weight
 
     @staticmethod
     def _build_input_projection(

@@ -53,11 +53,43 @@ class TestFlyPipeline(unittest.TestCase):
         np.testing.assert_allclose(probs, m2.predict_proba(X[:5]), atol=1e-5)
         np.testing.assert_allclose(probs.sum(axis=1), np.ones(5), atol=1e-5)
 
+    def test_spiking_batch_invariance(self) -> None:
+        X = np.random.default_rng(42).random((8, 120), dtype=np.float32)
+        fb = FlyMushroomBody(input_dim=120, n_kc=300, k_in=12, use_spiking=True, n_steps=10)
+        whole = fb.encode(X)
+        np.testing.assert_array_equal(whole, np.vstack([fb.encode(row[None, :]) for row in X]))
+        np.testing.assert_array_equal(whole[::-1], fb.encode(X[::-1]))
+        np.testing.assert_array_equal(whole, fb._encode_spiking(fb._gain_control(X), batch_size=3))
+        self.assertTrue(np.all(whole.sum(axis=1) <= int(fb.n_kc * fb.sparsity) + 1e-5))
+
+    def test_group_split(self) -> None:
+        from src.dataset import grouped_split_indices
+        y = np.repeat([0, 1, 2], 12)
+        groups = np.repeat(np.arange(12), 3)
+        tr, te = grouped_split_indices(y, groups)
+        self.assertFalse(set(groups[tr]) & set(groups[te]))
+        self.assertEqual(set(y[tr]), set(y[te]))
+        with self.assertRaises(ValueError):
+            grouped_split_indices([0, 0, 1, 1], [1, 1, 2, 3])
+
     def test_degree_preserving_rewiring(self) -> None:
         pre = np.array([0, 0, 1, 1, 2, 2, 3, 4], dtype=np.int64)
         post = np.array([1, 2, 2, 3, 3, 4, 0, 1], dtype=np.int64)
         post_new = FlyConnectomeBrain._degree_preserving_rewire(pre, post, n_swaps=20, seed=42)
         np.testing.assert_array_equal(np.bincount(post, minlength=5), np.bincount(post_new, minlength=5))
+        self.assertEqual(len(set(zip(pre, post_new))), len(pre))
+        self.assertTrue(np.all(pre != post_new))
+
+    def test_signed_rewiring(self) -> None:
+        pre = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5])
+        post = np.array([1, 2, 2, 3, 3, 4, 4, 5, 5, 0, 0, 1])
+        weights = np.tile([1.0, -1.0], 6)
+        result = FlyConnectomeBrain._degree_preserving_rewire(pre, post, 200, 42, weights)
+        for sign in (-1, 1):
+            mask = np.sign(weights) == sign
+            np.testing.assert_array_equal(np.bincount(post[mask], minlength=6), np.bincount(result[mask], minlength=6))
+        self.assertEqual(len(set(zip(pre, result))), len(pre))
+        self.assertTrue(np.all(pre != result))
 
 
 if __name__ == "__main__":
