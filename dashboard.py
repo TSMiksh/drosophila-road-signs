@@ -9,7 +9,7 @@ import joblib
 import numpy as np
 from PIL import Image
 
-from src.train_europe_cis import TorchLinearMBON  # noqa: F401 (нужно для загрузки joblib-бандла)
+from src.fly_model import TorchLinearMBON  # noqa: F401 (нужно для загрузки joblib-бандла)
 
 ROOT_DIR = Path(__file__).resolve().parent
 MODELS_BUNDLE = ROOT_DIR / "models" / "fly_brain_bundle.joblib"

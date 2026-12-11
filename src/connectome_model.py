@@ -43,10 +43,27 @@ class FlyConnectomeBrain(BaseFlyBrain):
         self.shuffle_edges = shuffle_edges
         self.seed = seed
 
-        self.W_conn, self.input_indices, self.n_synapses = self._load_connectome(
+        self.W_conn, self.input_indices, self.n_synapses, self.n_exc, self.n_inh = self._load_connectome(
             parquet_path, n_neurons, n_input_neurons, syn_scale, shuffle_edges, seed
         )
         self.W_in = self._build_input_projection(input_dim, n_input_neurons, k_in, seed)
+
+    @staticmethod
+    def _degree_preserving_rewire(
+        pre: np.ndarray, post: np.ndarray, n_swaps: int, seed: int
+    ) -> np.ndarray:
+        """Maslov-Sneppen edge rewiring: сохраняет точные in-degree и out-degree каждого нейрона."""
+        rng = np.random.default_rng(seed)
+        post_new = post.copy()
+        m = len(post_new)
+        if m < 2:
+            return post_new
+        idx1 = rng.integers(0, m, size=n_swaps)
+        idx2 = rng.integers(0, m, size=n_swaps)
+        for a, b in zip(idx1, idx2):
+            if a != b and pre[a] != pre[b] and post_new[a] != post_new[b]:
+                post_new[a], post_new[b] = post_new[b], post_new[a]
+        return post_new
 
     @staticmethod
     def _load_connectome(
@@ -56,7 +73,7 @@ class FlyConnectomeBrain(BaseFlyBrain):
         syn_scale: float,
         shuffle_edges: bool,
         seed: int,
-    ) -> Tuple[sparse.csr_matrix, np.ndarray, int]:
+    ) -> Tuple[sparse.csr_matrix, np.ndarray, int, int, int]:
         path = Path(parquet_path)
         if not path.exists():
             raise FileNotFoundError(f"Коннектом не найден: {path}")
@@ -87,16 +104,20 @@ class FlyConnectomeBrain(BaseFlyBrain):
         post_sub = post_mapped[mask]
         w_sub = weights[mask] * syn_scale
 
+        n_exc = int(np.sum(w_sub > 0))
+        n_inh = int(np.sum(w_sub < 0))
+
         if shuffle_edges:
-            rng = np.random.default_rng(seed)
-            post_sub = rng.permutation(post_sub)
+            post_sub = FlyConnectomeBrain._degree_preserving_rewire(
+                pre_sub, post_sub, n_swaps=len(post_sub), seed=seed
+            )
 
         W_conn = sparse.coo_matrix((w_sub, (pre_sub, post_sub)), shape=(n_neurons, n_neurons)).tocsr()
 
         # Входные нейроны — первые n_input_neurons с самым высоким исходящим трафиком в ядре
         out_deg = np.bincount(pre_sub, minlength=n_neurons)
         input_indices = np.argsort(out_deg)[::-1][:n_input_neurons]
-        return W_conn, input_indices, int(len(w_sub))
+        return W_conn, input_indices, int(len(w_sub)), n_exc, n_inh
 
     @staticmethod
     def _build_input_projection(

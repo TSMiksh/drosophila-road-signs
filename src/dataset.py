@@ -201,10 +201,10 @@ def load_rtsd_cis(
     test_size: float = 0.2,
     seed: int = 42,
 ) -> Tuple[List[Image.Image], np.ndarray, List[Image.Image], np.ndarray, Dict[int, str]]:
-    """Загружает датасет СНГ (RTSD / ГОСТ / СТБ РБ) из parquet."""
+    """Загружает датасет СНГ (RTSD / ГОСТ / СТБ РБ) из parquet без утечки треков (GroupShuffleSplit по sign_id)."""
     import io
     import pandas as pd
-    from sklearn.model_selection import train_test_split
+    from sklearn.model_selection import GroupShuffleSplit
 
     df = pd.read_parquet(parquet_path)
     counts = df["sign_class"].value_counts()
@@ -227,15 +227,19 @@ def load_rtsd_cis(
 
     images: List[Image.Image] = []
     labels: List[int] = []
+    groups: List[int] = []
     for _, row in df.iterrows():
         raw_bytes = row["image"]["bytes"]
         with Image.open(io.BytesIO(raw_bytes)) as im:
             images.append(im.convert("RGB"))
         labels.append(class_to_id[row["sign_class"]])
+        groups.append(int(row["sign_id"]))
 
     y = np.array(labels, dtype=np.int64)
+    g = np.array(groups, dtype=np.int64)
     idx = np.arange(len(images))
-    tr_idx, te_idx = train_test_split(idx, test_size=test_size, stratify=y, random_state=seed)
+    gss = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=seed)
+    tr_idx, te_idx = next(gss.split(idx, y, groups=g))
 
     X_train = [images[i] for i in tr_idx]
     X_test = [images[i] for i in te_idx]

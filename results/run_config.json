@@ -1,0 +1,10 @@
+{
+  "script": "src.train_europe_cis",
+  "seed": 42,
+  "n_kc": 8000,
+  "k_in": 24,
+  "sparsity": 0.05,
+  "use_spiking": true,
+  "n_steps": 20,
+  "rtsd_split": "GroupShuffleSplit(sign_id)"
+}

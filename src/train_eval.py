@@ -244,21 +244,37 @@ def main() -> None:
         all_metrics["SimpleCNN (ref)"] = cnn_metrics
         print(f"  -> Accuracy: {cnn_metrics['accuracy']:.4f}, Macro F1: {cnn_metrics['macro_f1']:.4f}")
 
-    # Сохраняем модель и графики
+    # Сохраняем модель и графики (если включён спайковый режим — основным бандлом сохраняем спайковую модель)
+    active_brain = fly_snn if args.run_spiking else fly_brain
+    active_clf = snn_clf if args.run_spiking else mbon_clf
     bundle = {
         "preprocessor": prep,
-        "fly_brain": fly_brain,
-        "mbon_clf": mbon_clf,
+        "fly_brain": active_brain,
+        "mbon_clf": active_clf,
         "class_names": class_names,
+        "config": vars(args),
     }
     joblib.dump(bundle, models_dir / "fly_brain_bundle.joblib")
+    if args.run_spiking:
+        joblib.dump(
+            {
+                "preprocessor": prep,
+                "fly_brain": fly_brain,
+                "mbon_clf": mbon_clf,
+                "class_names": class_names,
+                "config": vars(args),
+            },
+            models_dir / "fly_brain_rate_bundle.joblib",
+        )
 
     with open(results_dir / "metrics.json", "w", encoding="utf-8") as f:
         json.dump(all_metrics, f, ensure_ascii=False, indent=2)
+    with open(results_dir / "run_config.json", "w", encoding="utf-8") as f:
+        json.dump({"script": "src.train_eval", "args": vars(args), "num_classes": len(class_names)}, f, ensure_ascii=False, indent=2)
 
     plot_comparison(all_metrics, results_dir / "comparison.png")
-    plot_confusion(y_test, fly_preds, class_names, results_dir / "confusion_matrix.png")
-    plot_brain_tsne(Z_test, y_test, class_names, results_dir / "kc_activations_tsne.png")
+    plot_confusion(y_test, snn_preds if args.run_spiking else fly_preds, class_names, results_dir / "confusion_matrix.png")
+    plot_brain_tsne(Z_test_snn if args.run_spiking else Z_test, y_test, class_names, results_dir / "kc_activations_tsne.png")
 
     print("\nГотово! Результаты сохранены в results/ и models/fly_brain_bundle.joblib")
 

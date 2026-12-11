@@ -80,15 +80,16 @@ class FlyMushroomBody(BaseFlyBrain):
         return (X / norms).astype(np.float32)
 
     def _apply_apl_kwta(self, H: np.ndarray) -> np.ndarray:
-        """Глобальное торможение APL: оставляет только top-k самых активных KC на каждый стимул."""
+        """Глобальное торможение APL: оставляет строго top-k самых активных KC на каждый стимул."""
         k = max(1, int(self.n_kc * self.sparsity))
         if k >= self.n_kc:
-            return np.maximum(0.0, H)
+            return np.maximum(0.0, H).astype(np.float32)
 
-        # Находим порог k-го максимума в каждой строке за O(N * n_kc)
-        thresh_idx = self.n_kc - k
-        thresholds = np.partition(H, thresh_idx, axis=1)[:, thresh_idx : thresh_idx + 1]
-        Z = np.where((H >= thresholds) & (H > 0), H, 0.0).astype(np.float32)
+        top_idx = np.argpartition(H, -k, axis=1)[:, -k:]
+        Z = np.zeros_like(H, dtype=np.float32)
+        rows = np.arange(H.shape[0])[:, None]
+        vals = np.maximum(0.0, H[rows, top_idx])
+        Z[rows, top_idx] = vals
         return Z
 
     def _encode_rate(self, X_norm: np.ndarray) -> np.ndarray:
@@ -96,34 +97,33 @@ class FlyMushroomBody(BaseFlyBrain):
         return self._apply_apl_kwta(H)
 
     def _encode_spiking(self, X_norm: np.ndarray, batch_size: int = 256) -> np.ndarray:
-        """Симуляция LIF-нейронов KC с пуассоновским кодированием входа и торможением APL."""
+        """Симуляция LIF-нейронов KC с пуассоновским кодированием входа и строгим k-WTA APL."""
         rng = np.random.default_rng(self.seed + 1)
         n_samples = X_norm.shape[0]
         rates_out = np.zeros((n_samples, self.n_kc), dtype=np.float32)
 
-        # Масштабируем входные вероятности спайков в разумный диапазон [0, 0.6]
         max_x = np.max(X_norm, axis=1, keepdims=True) + 1e-6
         probs = 0.5 * (X_norm / max_x)
 
         k_active = max(1, int(self.n_kc * self.sparsity))
-        thresh_idx = self.n_kc - k_active
 
         for start in range(0, n_samples, batch_size):
             end = min(start + batch_size, n_samples)
-            p_batch = probs[start:end]  # [B, D_in]
-            v = np.zeros((end - start, self.n_kc), dtype=np.float32)
-            spike_counts = np.zeros((end - start, self.n_kc), dtype=np.float32)
+            bs = end - start
+            p_batch = probs[start:end]
+            v = np.zeros((bs, self.n_kc), dtype=np.float32)
+            spike_counts = np.zeros((bs, self.n_kc), dtype=np.float32)
+            row_idx = np.arange(bs)[:, None]
 
             for _ in range(self.n_steps):
                 in_spikes = (rng.random(p_batch.shape) < p_batch).astype(np.float32)
                 current = in_spikes @ self.W_kc
                 v = self.lif_decay * v + current
 
-                # APL-торможение: на каждом шаге спайкуют только топ-k нейронов с самым высоким потенциалом
-                step_thresh = np.partition(v, thresh_idx, axis=1)[:, thresh_idx : thresh_idx + 1]
-                fired = (v >= step_thresh) & (v > 0.5)
+                top_idx = np.argpartition(v, -k_active, axis=1)[:, -k_active:]
+                fired = np.zeros((bs, self.n_kc), dtype=bool)
+                fired[row_idx, top_idx] = v[row_idx, top_idx] > 0.5
                 spike_counts += fired.astype(np.float32)
-                # Сброс потенциала после спайка
                 v = np.where(fired, 0.0, v)
 
             rates_out[start:end] = spike_counts / float(self.n_steps)
@@ -135,3 +135,114 @@ class FlyMushroomBody(BaseFlyBrain):
         if self.use_spiking:
             return self._encode_spiking(X_norm)
         return self._encode_rate(X_norm)
+
+
+class TorchLinearMBON:
+    """Линейный декодер MBON на PyTorch с воспроизводимым seed и валидацией."""
+
+    def __init__(self, in_features: int, num_classes: int, lr: float = 3e-3, epochs: int = 25, seed: int = 42):
+        import torch
+        import torch.nn as nn
+
+        torch.manual_seed(seed)
+        self.in_features = in_features
+        self.num_classes = num_classes
+        self.classes_ = np.arange(num_classes, dtype=np.int64)
+        self.lr = lr
+        self.epochs = epochs
+        self.seed = seed
+        self.mean_: Optional[np.ndarray] = None
+        self.std_: Optional[np.ndarray] = None
+        self.linear = nn.Linear(in_features, num_classes)
+
+    def fit(
+        self,
+        X: np.ndarray,
+        y: np.ndarray,
+        X_val: Optional[np.ndarray] = None,
+        y_val: Optional[np.ndarray] = None,
+        batch_size: int = 256,
+        on_epoch=None,
+    ) -> "TorchLinearMBON":
+        import copy
+        import torch
+        import torch.nn as nn
+        from torch.utils.data import DataLoader, TensorDataset
+
+        torch.manual_seed(self.seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(self.seed)
+
+        self.mean_ = X.mean(axis=0, keepdims=True).astype(np.float32)
+        self.std_ = (X.std(axis=0, keepdims=True) + 1e-5).astype(np.float32)
+        X_norm = ((X - self.mean_) / self.std_).astype(np.float32)
+
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.linear.to(device)
+        ds = TensorDataset(torch.from_numpy(X_norm), torch.from_numpy(y).long())
+        gen = torch.Generator().manual_seed(self.seed)
+        loader = DataLoader(ds, batch_size=batch_size, shuffle=True, generator=gen)
+
+        opt = torch.optim.AdamW(self.linear.parameters(), lr=self.lr, weight_decay=1e-3)
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=self.epochs)
+        loss_fn = nn.CrossEntropyLoss()
+
+        best_val_acc = -1.0
+        best_state = None
+        patience_left = 5
+
+        if X_val is not None and y_val is not None:
+            X_val_norm = ((X_val - self.mean_) / self.std_).astype(np.float32)
+            X_val_t = torch.from_numpy(X_val_norm).to(device)
+
+        for epoch in range(1, self.epochs + 1):
+            self.linear.train()
+            total_loss = 0.0
+            for xb, yb in loader:
+                xb, yb = xb.to(device), yb.to(device)
+                opt.zero_grad()
+                loss = loss_fn(self.linear(xb), yb)
+                loss.backward()
+                opt.step()
+                total_loss += float(loss.item()) * len(xb)
+            sched.step()
+            avg_loss = total_loss / max(1, len(X_norm))
+
+            val_acc = None
+            if X_val is not None and y_val is not None:
+                self.linear.eval()
+                with torch.no_grad():
+                    val_preds = self.linear(X_val_t).argmax(dim=1).cpu().numpy()
+                val_acc = float(np.mean(val_preds == y_val))
+                if val_acc > best_val_acc:
+                    best_val_acc = val_acc
+                    best_state = copy.deepcopy(self.linear.state_dict())
+                    patience_left = 5
+                else:
+                    patience_left -= 1
+
+            if on_epoch is not None:
+                on_epoch(epoch, self.epochs, avg_loss, val_acc)
+
+            if X_val is not None and patience_left <= 0:
+                break
+
+        if best_state is not None:
+            self.linear.load_state_dict(best_state)
+        self.linear.cpu().eval()
+        return self
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        import torch
+
+        X_norm = ((X - self.mean_) / self.std_).astype(np.float32)
+        self.linear.eval()
+        probs_list = []
+        with torch.no_grad():
+            for i in range(0, len(X_norm), 512):
+                logits = self.linear(torch.from_numpy(X_norm[i : i + 512]))
+                probs_list.append(torch.softmax(logits, dim=1).numpy())
+        return np.vstack(probs_list)
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        return self.classes_[np.argmax(self.predict_proba(X), axis=1)]

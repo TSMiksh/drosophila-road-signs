@@ -35,9 +35,11 @@ class SimpleCNN(nn.Module):
         super().__init__()
         self.features = nn.Sequential(
             nn.Conv2d(3, 16, kernel_size=3, padding=1),
+            nn.BatchNorm2d(16),
             nn.ReLU(),
             nn.MaxPool2d(2),
             nn.Conv2d(16, 32, kernel_size=3, padding=1),
+            nn.BatchNorm2d(32),
             nn.ReLU(),
             nn.MaxPool2d(2),
         )
@@ -59,9 +61,9 @@ def evaluate_cnn_baseline(
     X_test_cnn: np.ndarray,
     y_test: np.ndarray,
     num_classes: int,
-    epochs: int = 8,
+    epochs: int = 12,
     batch_size: int = 128,
-    lr: float = 1e-3,
+    lr: float = 2e-3,
     seed: int = 42,
 ) -> Dict[str, float]:
     """Небольшая CNN как ориентир потолка точности на тех же картинках 28x28."""
@@ -74,7 +76,8 @@ def evaluate_cnn_baseline(
     test_ds = TensorDataset(
         torch.from_numpy(X_test_cnn), torch.from_numpy(y_test).long()
     )
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
+    gen = torch.Generator().manual_seed(seed)
+    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, generator=gen)
     test_loader = DataLoader(test_ds, batch_size=256, shuffle=False)
 
     model = SimpleCNN(num_classes=num_classes).to(device)
