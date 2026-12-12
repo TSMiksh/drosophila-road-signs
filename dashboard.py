@@ -73,16 +73,19 @@ def build_status_payload() -> Dict[str, Any]:
 
     fly_brain = bundle.get("fly_brain")
     class_names = bundle.get("class_names", {})
+    bundle_config = bundle.get("config", {})
     bundle_metrics = bundle.get("metrics")
-    if not bundle_metrics and metrics:
-        # Подбираем метрику, соответствующую числу классов загруженной модели
+    if bundle and not bundle_metrics and metrics:
+        # Подбираем метрику только для загруженного бандла (без смешивания разных бенчмарков)
         if len(class_names) > 50:
-            for k, v in metrics.items():
-                if "224" in k or "EU+CIS" in k:
-                    bundle_metrics = {"name": k, **v}
-                    break
-        elif "Fly Brain (Spiking LIF)" in metrics:
-            bundle_metrics = {"name": "Fly Brain (Spiking LIF)", **metrics["Fly Brain (Spiking LIF)"]}
+            expected_key = f"Fly Brain Spiking ({len(class_names)} EU+CIS)"
+            if expected_key in metrics:
+                bundle_metrics = {"name": expected_key, **metrics[expected_key]}
+        elif bundle_config.get("script") == "src.train_eval":
+            use_spiking = bool(getattr(fly_brain, "use_spiking", False))
+            expected_key = "Fly Brain (Spiking LIF)" if use_spiking else "Fly Brain (MB k-WTA)"
+            if expected_key in metrics:
+                bundle_metrics = {"name": expected_key, **metrics[expected_key]}
 
     return {
         "model_loaded": bool(bundle),
@@ -90,6 +93,12 @@ def build_status_payload() -> Dict[str, Any]:
         "k_in": getattr(fly_brain, "k_in", 0),
         "sparsity": getattr(fly_brain, "sparsity", 0.0),
         "num_classes": len(class_names),
+        "active_config": {
+            "script": bundle_config.get("script", ""),
+            "dataset": bundle_config.get("dataset", ""),
+            "seed": bundle_config.get("seed"),
+            "run_id": bundle_config.get("run_id", ""),
+        },
         "active_metrics": bundle_metrics or {},
         "metrics": metrics,
         "ablation": ablation,

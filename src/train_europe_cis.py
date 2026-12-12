@@ -1,3 +1,4 @@
+import argparse
 import json
 import time
 from pathlib import Path
@@ -11,6 +12,7 @@ from sklearn.model_selection import train_test_split
 from src.dataset import grouped_split_indices, load_belgium_tsc, load_gtsrb, load_rtsd_cis
 from src.fly_model import FlyMushroomBody, TorchLinearMBON
 from src.preprocessing import OmmatidiaPreprocessor
+from src.run_utils import save_isolated_run
 
 STATUS_PATH = Path("results/training_status.json")
 
@@ -27,7 +29,7 @@ def write_status(state: str, stage: str, detail: str, progress: int) -> None:
     )
 
 
-def main(seed: int = 42) -> None:
+def main(seed: int = 42, early_stopping_metric: str = "val_acc") -> None:
     np.random.seed(seed)
     t0 = time.time()
     write_status("running", "1/4 Загрузка датасетов Европа + СНГ", "RTSD + GTSRB + BelgiumTSC", 10)
@@ -102,11 +104,18 @@ def main(seed: int = 42) -> None:
     Z_val, y_val = Z_tr_all[idx_val], y_train_all[idx_val]
 
     print("[4/4] Обучение MBON-декодера с валидацией и early stopping...")
-    mbon = TorchLinearMBON(in_features=Z_tr.shape[1], num_classes=len(class_names), epochs=25, seed=seed)
+    mbon = TorchLinearMBON(
+        in_features=Z_tr.shape[1],
+        num_classes=len(class_names),
+        epochs=25,
+        seed=seed,
+        early_stopping_metric=early_stopping_metric,
+    )
 
-    def _on_epoch(ep: int, total: int, loss: float, val_acc: float | None) -> None:
+    def _on_epoch(ep: int, total: int, loss: float, val_score: float | None) -> None:
         pct = 60 + int(35 * ep / total)
-        va_str = f" | Val Acc: {val_acc:.4f}" if val_acc is not None else ""
+        metric_lbl = "Val F1" if early_stopping_metric == "val_macro_f1" else "Val Acc"
+        va_str = f" | {metric_lbl}: {val_score:.4f}" if val_score is not None else ""
         write_status("running", f"4/4 Обучение MBON • Эпоха {ep}/{total}", f"Loss: {loss:.4f}{va_str}", pct)
 
     mbon.fit(Z_tr, y_tr, X_val=Z_val, y_val=y_val, on_epoch=_on_epoch)
@@ -144,17 +153,22 @@ def main(seed: int = 42) -> None:
     config = {
         "script": "src.train_europe_cis",
         "seed": seed,
+        "early_stopping_metric": early_stopping_metric,
         "n_kc": 8000,
         "k_in": 24,
         "sparsity": 0.05,
         "use_spiking": True,
         "n_steps": 20,
         "rtsd_split": "class-complete group split by sign_id (train/val/test)",
-        "validation": {"rtsd": "sign_id", "gtsrb": "track", "belgium": "image-level (track metadata unavailable)"},
+        "validation": {"rtsd": "sign_id", "gtsrb": "track", "belgium": "track_prefix (fallback: image-level)"},
         "train_support": np.bincount(y_tr, minlength=len(class_names)).tolist(),
         "validation_support": np.bincount(y_val, minlength=len(class_names)).tolist(),
         "test_support": np.bincount(y_test, minlength=len(class_names)).tolist(),
     }
+
+    run_key = f"Fly Brain Spiking ({len(class_names)} EU+CIS)"
+    run_dir = save_isolated_run("europe_cis", config=config, metrics={run_key: run_metrics})
+    config["run_id"] = run_dir.name
 
     Path("models").mkdir(exist_ok=True)
     joblib.dump(
@@ -165,14 +179,14 @@ def main(seed: int = 42) -> None:
             "class_names": class_names,
             "offsets": offsets,
             "config": config,
-            "metrics": {"name": f"Fly Brain Spiking ({len(class_names)} EU+CIS)", **run_metrics},
+            "metrics": {"name": run_key, **run_metrics},
         },
         "models/fly_brain_bundle.joblib",
     )
 
     metrics_path = Path("results/metrics.json")
     metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.exists() else {}
-    metrics[f"Fly Brain Spiking ({len(class_names)} EU+CIS)"] = run_metrics
+    metrics[run_key] = run_metrics
     metrics_path.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
     Path("results/run_config.json").write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -186,4 +200,12 @@ def main(seed: int = 42) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Обучение объединённой модели Европа + СНГ")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--early-stopping-metric",
+        choices=["val_acc", "val_macro_f1"],
+        default="val_acc",
+    )
+    cli_args = parser.parse_args()
+    main(seed=cli_args.seed, early_stopping_metric=cli_args.early_stopping_metric)

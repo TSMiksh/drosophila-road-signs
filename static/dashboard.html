@@ -175,7 +175,7 @@
         <h2 style="margin-top: 22px;">🗺️ Прогресс по goal.md</h2>
         <ul class="roadmap">
           <li>✅ Этап 0–1: Окружение, GTSRB + адаптация под омматидии 28×28</li>
-          <li>✅ Этап 2–3: Кодирование в спайки (Poisson + LIF) и Зрительная доля (ON/OFF + Lobula)</li>
+          <li>✅ Этап 2–3: Дискретное кодирование (Bernoulli rate coding + LIF) и Зрительная доля (ON/OFF + Lobula)</li>
           <li>✅ Этап 4: Обучение декодера MBON и прогон на всех 43 классах</li>
           <li>✅ Этап 5: Бейзлайны, абляции (шум + k-WTA) и t-SNE</li>
           <li>🔄 Этап 6+: Дообучение на реальных фото РБ / интеграция коннектома FlyWire</li>
@@ -232,25 +232,22 @@
 
       const tbody = document.getElementById("metrics-tbody");
       tbody.innerHTML = "";
-      let bestAcc = 0, bestF1 = 0;
       for (const [name, m] of Object.entries(data.metrics || {})) {
         const tr = document.createElement("tr");
         if (name.includes("Spiking")) tr.className = "highlight-row";
         tr.innerHTML = `<td>${name}</td><td>${(m.accuracy * 100).toFixed(2)}%</td><td>${m.macro_f1.toFixed(4)}</td>`;
         tbody.appendChild(tr);
-        if (name.includes("Fly Brain") && m.accuracy > bestAcc) {
-          bestAcc = m.accuracy;
-          bestF1 = m.macro_f1;
-        }
       }
       const am = data.active_metrics || {};
+      const ac = data.active_config || {};
       if (am.accuracy) {
         document.getElementById("kpi-acc").textContent = `${(am.accuracy * 100).toFixed(2)}%`;
         const extra = am.rtsd_accuracy ? ` • СНГ: ${(am.rtsd_accuracy * 100).toFixed(2)}%` : "";
-        document.getElementById("kpi-f1").textContent = `Macro F1: ${am.macro_f1.toFixed(4)}${extra} (${data.num_classes} кл.)`;
-      } else if (bestAcc > 0) {
-        document.getElementById("kpi-acc").textContent = `${(bestAcc * 100).toFixed(2)}%`;
-        document.getElementById("kpi-f1").textContent = `Macro F1: ${bestF1.toFixed(4)}`;
+        const seedStr = ac.seed != null ? ` • seed=${ac.seed}` : "";
+        document.getElementById("kpi-f1").textContent = `Macro F1: ${am.macro_f1.toFixed(4)}${extra} (${data.num_classes} кл.${seedStr})`;
+      } else {
+        document.getElementById("kpi-acc").textContent = "—";
+        document.getElementById("kpi-f1").textContent = "Нет метрик для текущего запуска";
       }
 
       const ts = data.training_status || {};

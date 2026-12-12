@@ -3,11 +3,12 @@ from typing import Dict
 import numpy as np
 import torch
 import torch.nn as nn
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from torch.utils.data import DataLoader, TensorDataset
+
+from src.run_utils import make_logistic_regression
 
 
 def evaluate_raw_linear_baseline(
@@ -20,7 +21,7 @@ def evaluate_raw_linear_baseline(
     """Линейный бейзлайн (LogisticRegression) напрямую по сырым пикселям."""
     clf = make_pipeline(
         StandardScaler(),
-        LogisticRegression(alpha=2.0, max_iter=max_iter),
+        make_logistic_regression(alpha=2.0, max_iter=max_iter),
     )
     clf.fit(X_train_raw, y_train)
     preds = clf.predict(X_test_raw)
