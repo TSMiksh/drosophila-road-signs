@@ -1,19 +1,29 @@
 import json
 from pathlib import Path
+from typing import List, Optional, Tuple
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Inches, Pt, RGBColor
 from pptx import Presentation
 from pptx.dml.color import RGBColor as PptxRGB
-from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches as PptxInches
 from pptx.util import Pt as PptxPt
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
 DOCS = ROOT / "docs"
+FORMULAS_DIR = ROOT / "results" / "_formulas"
 DOCS.mkdir(parents=True, exist_ok=True)
+FORMULAS_DIR.mkdir(parents=True, exist_ok=True)
+
+plt.rcParams["mathtext.fontset"] = "stix"
+plt.rcParams["font.family"] = "STIXGeneral"
+
+Segment = Tuple[str, Optional[str]]  # (text, None | "sub" | "sup" | "bold")
 
 
 def _add_body(doc: Document, text: str, indent: bool = True, bold: bool = False) -> None:
@@ -30,6 +40,28 @@ def _add_body(doc: Document, text: str, indent: bool = True, bold: bool = False)
     run.font.size = Pt(14)
     run.font.bold = bold
     run.font.color.rgb = RGBColor(0, 0, 0)
+
+
+def _add_rich_body(doc: Document, segments: List[Segment], indent: bool = True) -> None:
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    pf = p.paragraph_format
+    if indent:
+        pf.first_line_indent = Cm(1.25)
+    pf.line_spacing = 1.08
+    pf.space_after = Pt(8)
+    pf.space_before = Pt(0)
+    for text, style in segments:
+        run = p.add_run(text)
+        run.font.name = "Times New Roman"
+        run.font.size = Pt(14)
+        run.font.color.rgb = RGBColor(0, 0, 0)
+        if style == "sub":
+            run.font.subscript = True
+        elif style == "sup":
+            run.font.superscript = True
+        elif style == "bold":
+            run.font.bold = True
 
 
 def _add_heading_centered(doc: Document, text: str, space_before: int = 12) -> None:
@@ -63,16 +95,22 @@ def _add_bullet(doc: Document, lead: str, text: str) -> None:
     r2.font.color.rgb = RGBColor(0, 0, 0)
 
 
-def _add_formula(doc: Document, formula: str) -> None:
+def _render_latex_formula(doc: Document, latex: str, idx: int, height_in: float = 0.42) -> None:
+    """Рендерит LaTeX-формулу в чёткий 300 DPI PNG (совместимо с Word и Google Docs)."""
+    out_png = FORMULAS_DIR / f"formula_{idx}.png"
+    fig = plt.figure(figsize=(8, 1.2), dpi=300)
+    fig.patch.set_facecolor("white")
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.axis("off")
+    ax.text(0.5, 0.5, f"${latex}$", fontsize=18, ha="center", va="center", color="black")
+    fig.savefig(out_png, dpi=300, bbox_inches="tight", pad_inches=0.06, facecolor="white")
+    plt.close(fig)
+
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    pf = p.paragraph_format
-    pf.space_before = Pt(4)
-    pf.space_after = Pt(8)
-    run = p.add_run(formula)
-    run.font.name = "Cambria Math"
-    run.font.size = Pt(14)
-    run.font.color.rgb = RGBColor(0, 0, 0)
+    p.paragraph_format.space_before = Pt(4)
+    p.paragraph_format.space_after = Pt(8)
+    p.add_run().add_picture(str(out_png), height=Inches(height_in))
 
 
 def _add_figure(doc: Document, img_path: Path, caption: str, width_in: float = 5.6) -> None:
@@ -98,7 +136,6 @@ def _add_figure(doc: Document, img_path: Path, caption: str, width_in: float = 5
 def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     doc = Document()
 
-    # Настройка страницы A4 и полей по образцу ОМО_Пояснительная_записка_Тоган.docx
     sec = doc.sections[0]
     sec.page_width = Cm(21.0)
     sec.page_height = Cm(29.7)
@@ -107,7 +144,6 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     sec.left_margin = Cm(3.0)
     sec.right_margin = Cm(1.5)
 
-    # Стиль Normal по умолчанию
     normal = doc.styles["Normal"]
     normal.font.name = "Times New Roman"
     normal.font.size = Pt(14)
@@ -151,12 +187,7 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     for _ in range(5):
         doc.add_paragraph()
 
-    author_lines = [
-        "Выполнил:",
-        "Ст. гр. <НОМЕР ГРУППЫ>",
-        "<ФАМИЛИЯ И.О.>",
-    ]
-    for line in author_lines:
+    for line in ["Выполнил:", "Ст. гр. <НОМЕР ГРУППЫ>", "<ФАМИЛИЯ И.О.>"]:
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         p.paragraph_format.space_after = Pt(2)
@@ -203,50 +234,114 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
 
     # ================= ФОРМАЛЬНАЯ ПОСТАНОВКА ЗАДАЧИ =================
     _add_heading_centered(doc, "ФОРМАЛЬНАЯ ПОСТАНОВКА ЗАДАЧИ")
-    _add_body(
+    _add_rich_body(
         doc,
-        "Пусть задана обучающая выборка изображений дорожных знаков D = {(I_i, y_i)}_{i=1}^N, где I_i — RGB-изображение знака, а y_i ∈ {0, 1, ..., C−1} — метка класса (C = 10, 43 или 224 класса). "
-        "Требуется построить отображение f: I → ŷ, разделённое на биологически мотивированный кодировщик признаков Φ(I) и обучаемый линейный считывающий слой MBON.",
+        [
+            ("Пусть задана обучающая выборка изображений дорожных знаков D = {(I", None),
+            ("i", "sub"),
+            (", y", None),
+            ("i", "sub"),
+            (")}", None),
+            ("i=1..N", "sub"),
+            (", где I", None),
+            ("i", "sub"),
+            (" — RGB-изображение знака, а y", None),
+            ("i", "sub"),
+            (" ∈ {0, 1, ..., C − 1} — метка класса (C = 10, 43 или 224 класса). "
+             "Требуется построить отображение f: I → ŷ, разделённое на биологически мотивированный кодировщик признаков Φ(I) и обучаемый линейный считывающий слой MBON.", None),
+        ],
     )
     _add_body(
         doc,
         "1. Предобработка сетчатки и зрительной доли (Optic Lobe). Изображение приводится к разрешению 28×28 (784 омматидия). Для яркости L = 0.299R + 0.587G + 0.114B вычисляется разность гауссиан (DoG), разделяемая на ON- и OFF-каналы ламины:",
     )
-    _add_formula(doc, "DoG(L) = G(L, σ₁) − G(L, σ₂),   ON = max(0, DoG(L)),   OFF = max(0, −DoG(L))")
-    _add_body(
+    _render_latex_formula(
         doc,
-        "Дополнительно вычисляются 4 карты ориентированных границ E_θ = |L * K_θ| (ядра Собеля 3×3 для углов 0°, 45°, 90°, 135°). Итоговый вектор признаков x ∈ R^{7056} (28×28×9) подвергается L2-нормировке (gain control): x̃ = x / (||x||₂ + ε).",
+        r"\mathrm{DoG}(L) = G(L, \sigma_1) - G(L, \sigma_2), \quad \mathrm{ON} = \max(0, \mathrm{DoG}(L)), \quad \mathrm{OFF} = \max(0, -\mathrm{DoG}(L))",
+        idx=1,
+        height_in=0.40,
+    )
+    _add_rich_body(
+        doc,
+        [
+            ("Дополнительно вычисляются 4 карты ориентированных границ E", None),
+            ("θ", "sub"),
+            (" = |L * K", None),
+            ("θ", "sub"),
+            ("| (ядра Собеля 3×3 для углов 0°, 45°, 90°, 135°). Итоговый вектор признаков x ∈ ℝ", None),
+            ("7056", "sup"),
+            (" (28×28×9) подвергается L2-нормировке (gain control):", None),
+        ],
+    )
+    _render_latex_formula(doc, r"\tilde{x} = \frac{x}{\|x\|_2 + \varepsilon}", idx=2, height_in=0.48)
+
+    _add_rich_body(
+        doc,
+        [
+            ("2. Грибовидные тела (Kenyon Cells и торможение APL). Каждая из N", None),
+            ("KC", "sub"),
+            (" = 8000 клеток Кеньона получает k", None),
+            ("in", "sub"),
+            (" = 24 случайных возбуждающих связей от входа (матрица W", None),
+            ("KC", "sub"),
+            (" ∈ ℝ", None),
+            ("7056×8000", "sup"),
+            (", веса w", None),
+            ("ij", "sub"),
+            (" ~ U(0.5, 1.5)). В неспайковом режиме вычисляется h = x̃ W", None),
+            ("KC", "sub"),
+            (", после чего глобальное торможение APL оставляет строго k = ⌊p · N", None),
+            ("KC", "sub"),
+            ("⌋ наибольших активаций (k-WTA через argpartition, p = 0.05).", None),
+        ],
     )
     _add_body(
         doc,
-        "2. Грибовидные тела (Kenyon Cells и торможение APL). Каждая из N_KC = 8000 клеток Кеньона получает k_in = 24 случайных возбуждающих связей от входа (матрица W_KC ∈ R^{7056×8000}, веса w_ij ~ U(0.5, 1.5)). "
-        "В неспайковом режиме вычисляется h = x̃ W_KC, после чего глобальное торможение APL оставляет строго k = ⌊p · N_KC⌋ наибольших активаций (k-WTA через argpartition, p = 0.05).",
+        "В спайковом режиме (LIF + Poisson) за T = 20 шагов входные спайки кодируются распределением Бернулли с вероятностью пропорциональной x̃ и интегрируются мембранным потенциалом клеток Кеньона:",
+    )
+    _render_latex_formula(
+        doc,
+        r"v(t) = \lambda \cdot v(t-1) + s_{\mathrm{in}}(t)\, W_{\mathrm{KC}}, \quad \lambda = 0.85, \quad z = \frac{1}{T}\sum_{t=1}^{T} s_{\mathrm{KC}}(t)",
+        idx=3,
+        height_in=0.52,
+    )
+    _add_rich_body(
+        doc,
+        [
+            ("На каждом шаге срабатывают не более k нейронов с наибольшим потенциалом выше порога v", None),
+            ("th", "sub"),
+            (" = 0.5, после чего их потенциал сбрасывается в 0. Выходным представлением стимула служит вектор средних частот спайков z ∈ ℝ", None),
+            ("8000", "sup"),
+            (".", None),
+        ],
     )
     _add_body(
         doc,
-        "В спайковом режиме (LIF + Poisson) за T = 20 шагов входные спайки s_in(t) ~ Bernoulli(0.5 · x̃ / max(x̃)) интегрируются мембранным потенциалом клеток Кеньона:",
+        "3. Декодер MBON и функция потерь. Считывающий слой Mushroom Body Output Neurons (MBON) реализуется как линейный классификатор поверх стандартизированного вектора ẑ:",
     )
-    _add_formula(doc, "v(t) = λ · v(t−1) + s_in(t) W_KC,   λ = 0.85")
-    _add_body(
+    _render_latex_formula(
         doc,
-        "На каждом шаге срабатывают не более k нейронов с наибольшим потенциалом выше порога v_th = 0.5, после чего их потенциал сбрасывается в 0. Выходным представлением стимула служит вектор средних частот спайков z = (1/T) ∑ s_KC(t) ∈ R^{8000}.",
+        r"P(y = c \mid \hat{z}) = \frac{\exp(w_c^T \hat{z} + b_c)}{\sum_{j=0}^{C-1} \exp(w_j^T \hat{z} + b_j)}, \quad \mathcal{L} = -\sum_{i=1}^{N} \log P(y_i \mid \hat{z}_i) + \alpha \|W\|_2^2",
+        idx=4,
+        height_in=0.56,
     )
-    _add_body(
+    _add_rich_body(
         doc,
-        "3. Декодер MBON и функция потерь. Считывающий слой Mushroom Body Output Neurons (MBON) реализуется как линейный классификатор поверх стандартизированного вектора ẑ = (z − μ) / (σ + ε):",
-    )
-    _add_formula(doc, "P(y = c | ẑ) = exp(w_c^T ẑ + b_c) / ∑_{j=0}^{C−1} exp(w_j^T ẑ + b_j)")
-    _add_body(
-        doc,
-        "Оптимизация весов {w_c, b_c} выполняется минимизацией кросс-энтропии с L2-регуляризацией (AdamW, cosine annealing, early stopping по Validation) или L2-регуляризованной логистической регрессией. "
-        "Качество оценивается по метрикам Accuracy и Macro F1-score (среднее F1 по всем классам, учитывающее дисбаланс выборки).",
+        [
+            ("Оптимизация весов {w", None),
+            ("c", "sub"),
+            (", b", None),
+            ("c", "sub"),
+            ("} выполняется минимизацией кросс-энтропии с L2-регуляризацией (AdamW, cosine annealing, early stopping по Validation) или L2-регуляризованной логистической регрессией. "
+             "Качество оценивается по метрикам Accuracy и Macro F1-score (среднее F1 по всем классам, учитывающее дисбаланс выборки).", None),
+        ],
     )
 
     # ================= ОПИСАНИЕ ПРОГРАММНЫХ МОДУЛЕЙ =================
     _add_heading_centered(doc, "ОПИСАНИЕ ПРОГРАММНЫХ МОДУЛЕЙ")
     modules_desc = [
         ("Модуль src/dataset.py", "Отвечает за загрузку GTSRB (10 или 43 класса), европейского BelgiumTSC (62 класса), датасета СНГ RTSD (119 классов с ≥40 примерами) и пользовательских фото РБ из data/custom_rb. Для RTSD применяется GroupShuffleSplit по идентификатору трека sign_id, что полностью исключает утечку кадров одного физического знака между Train и Test."),
-        ("Модуль src/preprocessing.py", "Класс OmmatidiaPreprocessor реализует адаптацию изображений к фасеточному зрению (биллинейный ресайз до 28×28, вычисление DoG ON/OFF при σ₁=0.8, σ₂=2.0 и свёртку с 4 направленными ядрами 3×3)."),
+        ("Модуль src/preprocessing.py", "Класс OmmatidiaPreprocessor реализует адаптацию изображений к фасеточному зрению (билинейный ресайз до 28×28, вычисление DoG ON/OFF при σ₁=0.8, σ₂=2.0 и свёртку с 4 направленными ядрами 3×3)."),
         ("Модуль src/fly_model.py", "Содержит базовый интерфейс BaseFlyBrain, реализацию FlyMushroomBody (разреженная CSR-матрица W_KC, строгое k-WTA через argpartition, воспроизводимый спайковый LIF-режим, независимый от размера батча) и воспроизводимый декодер TorchLinearMBON."),
         ("Модуль src/connectome_model.py и src/eval_connectome.py", "Загружает реальный граф связей мозга дрозофилы FlyWire v783 (Connectivity_783.parquet), выделяет ядро из 12 000 нейронов с 1 749 080 возбуждающими и тормозными связями и сравнивает его с контрольным графом, полученным методом знакового Maslov-Sneppen rewiring с сохранением степеней."),
         ("Модуль src/baseline.py", "Реализует два контрольных бейзлайна: LogisticRegression по сырым RGB-пикселям (2352 признака) и свёрточную нейросеть SimpleCNN (два свёрточных блока с BatchNorm2d, ReLU, MaxPool2d и полносвязным классификатором)."),
@@ -331,7 +426,11 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         _add_body(doc, s, indent=False)
 
     out_docx = DOCS / "ОМО_Пояснительная_записка_Дрозофила.docx"
-    doc.save(str(out_docx))
+    try:
+        doc.save(str(out_docx))
+    except PermissionError:
+        out_docx = DOCS / "ОМО_Пояснительная_записка_Дрозофила_v2.docx"
+        doc.save(str(out_docx))
     return out_docx
 
 
@@ -343,14 +442,11 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
 
     BG = PptxRGB(15, 23, 42)
     ACCENT = PptxRGB(56, 189, 248)
-    GREEN = PptxRGB(52, 211, 153)
     WHITE = PptxRGB(241, 245, 249)
-    MUTED = PptxRGB(148, 163, 184)
 
     def _new_slide(title: str, subtitle: str = "", notes: str = ""):
         slide = prs.slides.add_slide(blank_layout)
-        bg = slide.background
-        fill = bg.fill
+        fill = slide.background.fill
         fill.solid()
         fill.fore_color.rgb = BG
 
@@ -387,7 +483,6 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
             r.font.size = PptxPt(size)
             r.font.color.rgb = WHITE
 
-    # Слайд 1: Титульный
     s1 = _new_slide(
         "Классификация дорожных знаков моделью мозга плодовой мухи",
         "БГУИР • ФИТУ • Кафедра систем управления • Дисциплина «Основы машинного обучения»",
@@ -404,7 +499,6 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         size=20,
     )
 
-    # Слайд 2: Биоинспирированная архитектура
     s2 = _new_slide(
         "Архитектура: от фасеточного глаза к MBON",
         "Зрительная доля (Optic Lobe) → Грибовидные тела (Mushroom Body) → Декодер MBON",
@@ -423,7 +517,6 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         size=17,
     )
 
-    # Слайд 3: Математика модели
     s3 = _new_slide(
         "Математическая основа",
         "Почему случайная разреженная проекция + k-WTA разделяет классы",
@@ -441,7 +534,6 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         size=18,
     )
 
-    # Слайд 4: Данные и честная валидация
     s4 = _new_slide(
         "Данные: Европа + СНГ (224 класса) и защита от утечек",
         "RTSD (119 СНГ) + GTSRB (43 DE) + BelgiumTSC (62 BE)",
@@ -459,7 +551,6 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         size=18,
     )
 
-    # Слайд 5: Результаты GTSRB 10 классов + графики
     snn_m = metrics.get("Fly Brain (Spiking LIF)", {})
     raw_m = metrics.get("Raw Pixels (LogReg)", {})
     cnn_m = metrics.get("SimpleCNN (ref)", {})
@@ -473,7 +564,6 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     if (RESULTS / "kc_activations_tsne.png").exists():
         s5.shapes.add_picture(str(RESULTS / "kc_activations_tsne.png"), PptxInches(6.8), PptxInches(1.4), width=PptxInches(5.9))
 
-    # Слайд 6: Абляции и устойчивость к шуму
     best_sp = ablation.get("best_sparsity", 0.2)
     best_test = ablation.get("best_test_accuracy", 0.0)
     s6 = _new_slide(
@@ -484,7 +574,6 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     if (RESULTS / "ablation_study.png").exists():
         s6.shapes.add_picture(str(RESULTS / "ablation_study.png"), PptxInches(0.9), PptxInches(1.55), width=PptxInches(11.4))
 
-    # Слайд 7: Реальный коннектом FlyWire v783 и 224 класса
     fw_r = connectome.get("FlyWire v783 Connectome", {})
     fw_s = connectome.get("Shuffled Connectome", {})
     eu_m = metrics.get("Fly Brain Spiking (224 EU+CIS)", {})
@@ -504,7 +593,6 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         size=17,
     )
 
-    # Слайд 8: Веб-панель, дообучение РБ и итоги
     s8 = _new_slide(
         "Практическая реализация и выводы",
         "Живой инференс + дообучение под знаки РБ + воспроизводимые тесты",
