@@ -187,7 +187,7 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     for _ in range(5):
         doc.add_paragraph()
 
-    for line in ["Выполнил:", "Ст. гр. <НОМЕР ГРУППЫ>", "<ФАМИЛИЯ И.О.>"]:
+    for line in ["Выполнили:", "Ст. гр. 420603", "Микша В.А.", "Василевский В.В.", "Рында Р.Д."]:
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         p.paragraph_format.space_after = Pt(2)
@@ -491,7 +491,7 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     _add_bullets(
         s1,
         [
-            "Выполнил: ст. гр. <НОМЕР ГРУППЫ> <ФАМИЛИЯ И.О.>",
+            "Выполнили: ст. гр. 420603 Микша В.А., Василевский В.В., Рында Р.Д.",
             "Цель: построить многоклассовую систему распознавания дорожных знаков (Европа + СНГ/РБ) без глубоких свёрточных сетей, на базе зрительной доли и грибовидных тел Drosophila melanogaster.",
             "Репозиторий: github.com/TSMiksh/drosophila-road-signs",
         ],
