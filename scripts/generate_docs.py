@@ -256,14 +256,14 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         doc,
         "Для достижения поставленной цели разработан модульный программный комплекс на языке Python, включающий следующие основные компоненты:",
     )
-    _add_bullet(doc, "src/dataset.py — ", "загрузка и групповое разбиение датасетов (GTSRB, RTSD СНГ, BelgiumTSC, пользовательская папка знаков РБ data/custom_rb);")
-    _add_bullet(doc, "src/preprocessing.py — ", "модель фасеточного глаза (28×28 омматидиев), выделение цветовых каналов, ON/OFF-каналов ламины и ориентированных границ лобулы;")
-    _add_bullet(doc, "src/fly_model.py — ", "модель грибовидных тел (Kenyon Cells с разреженной проекцией, строгое торможение APL k-WTA, спайковый режим LIF + Poisson и декодер TorchLinearMBON);")
-    _add_bullet(doc, "src/connectome_model.py и src/eval_connectome.py — ", "спайковый резервуар на реальном коннектоме FlyWire v783 и контроль со знаковым degree-preserving переподключением;")
-    _add_bullet(doc, "src/baseline.py — ", "классические бейзлайны (LogisticRegression на сырых пикселях и свёрточная сеть SimpleCNN с BatchNorm2d);")
-    _add_bullet(doc, "src/train_eval.py и src/train_europe_cis.py — ", "пайплайны обучения, валидации с early stopping и визуализации результатов;")
-    _add_bullet(doc, "src/ablation.py и finetune_rb.py — ", "абляционные эксперименты (устойчивость к шуму и подбор k-WTA на Validation) и дообучение под знаки РБ;")
-    _add_bullet(doc, "dashboard.py и static/dashboard.html — ", "веб-панель мониторинга статуса обучения и интерактивного тестирования знаков.")
+    _add_bullet(doc, "src/dataset.py - ", "загрузка и групповое разбиение датасетов (GTSRB, RTSD СНГ, BelgiumTSC, пользовательская папка знаков РБ data/custom_rb);")
+    _add_bullet(doc, "src/preprocessing.py - ", "модель фасеточного глаза (28×28 омматидиев), выделение цветовых каналов, ON/OFF-каналов ламины и ориентированных границ лобулы;")
+    _add_bullet(doc, "src/fly_model.py - ", "модель грибовидных тел (Kenyon Cells с разреженной проекцией, строгое торможение APL k-WTA, спайковый режим LIF + Poisson и декодер TorchLinearMBON);")
+    _add_bullet(doc, "src/connectome_model.py и src/eval_connectome.py - ", "спайковый резервуар на реальном коннектоме FlyWire v783 и контроль со знаковым degree-preserving переподключением;")
+    _add_bullet(doc, "src/baseline.py - ", "классические бейзлайны (LogisticRegression на сырых пикселях и свёрточная сеть SimpleCNN с BatchNorm2d);")
+    _add_bullet(doc, "src/train_eval.py и src/train_europe_cis.py - ", "пайплайны обучения, валидации с early stopping и визуализации результатов;")
+    _add_bullet(doc, "src/ablation.py и finetune_rb.py - ", "абляционные эксперименты (устойчивость к шуму и подбор k-WTA на Validation) и дообучение под знаки РБ;")
+    _add_bullet(doc, "dashboard.py и static/dashboard.html - ", "веб-панель мониторинга статуса обучения и интерактивного тестирования знаков.")
 
     # ================= ФОРМАЛЬНАЯ ПОСТАНОВКА ЗАДАЧИ =================
     _add_heading_centered(doc, "ФОРМАЛЬНАЯ ПОСТАНОВКА ЗАДАЧИ")
@@ -278,9 +278,9 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
             ("i=1..N", "sub"),
             (", где I", None),
             ("i", "sub"),
-            (" — RGB-изображение знака, а y", None),
+            (" - RGB-изображение знака, а y", None),
             ("i", "sub"),
-            (" ∈ {0, 1, ..., C − 1} — метка класса (C = 10, 43 или 224 класса). "
+            (" ∈ {0, 1, ..., C − 1} - метка класса (C = 10, 43 или 224 класса). "
              "Требуется построить отображение f: I → ŷ, разделённое на биологически мотивированный кодировщик признаков Φ(I) и обучаемый линейный считывающий слой MBON.", None),
         ],
     )
@@ -417,9 +417,9 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         f"Контрольная свёрточная сеть SimpleCNN (12 эпох, BatchNorm2d) показала Accuracy = {cnn_m.get('accuracy', 0):.4f} (Macro F1 = {cnn_m.get('macro_f1', 0):.4f}).",
     )
 
-    _add_figure(doc, RESULTS / "comparison.png", "Рисунок 1 — Сравнение точности (Accuracy) и Macro F1-score моделей на GTSRB (10 классов)")
-    _add_figure(doc, RESULTS / "confusion_matrix.png", "Рисунок 2 — Матрица ошибок спайковой модели мозга дрозофилы (10 классов GTSRB)")
-    _add_figure(doc, RESULTS / "kc_activations_tsne.png", "Рисунок 3 — t-SNE проекция разреженных активаций Kenyon Cells на тестовой выборке")
+    _add_figure(doc, RESULTS / "comparison.png", "Рисунок 1 - Сравнение точности (Accuracy) и Macro F1-score моделей на GTSRB (10 классов)")
+    _add_figure(doc, RESULTS / "confusion_matrix.png", "Рисунок 2 - Матрица ошибок спайковой модели мозга дрозофилы (10 классов GTSRB)")
+    _add_figure(doc, RESULTS / "kc_activations_tsne.png", "Рисунок 3 - t-SNE проекция разреженных активаций Kenyon Cells на тестовой выборке")
 
     best_sp = ablation.get("best_sparsity", 0.2)
     best_test = ablation.get("best_test_accuracy", 0.0)
@@ -432,7 +432,7 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         f"оптимум достигнут при sparsity = {best_sp:.2f}, что дало однократную итоговую точность на Test = {best_test:.4f}. "
         f"При добавлении гауссова шума std = 0.10 спайковая модель сохранила точность {n10:.4f} (против 0.9057 у сырых пикселей).",
     )
-    _add_figure(doc, RESULTS / "ablation_study.png", "Рисунок 4 — Устойчивость к гауссову шуму и подбор разреженности APL (k-WTA) на Validation")
+    _add_figure(doc, RESULTS / "ablation_study.png", "Рисунок 4 - Устойчивость к гауссову шуму и подбор разреженности APL (k-WTA) на Validation")
 
     fw_real = connectome.get("FlyWire v783 Connectome", {})
     fw_shuf = connectome.get("Shuffled Connectome", {})
@@ -448,8 +448,8 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         doc,
         f"4. Масштабирование на объединённую базу Европа + СНГ (224 класса: 119 СНГ RTSD + 43 GTSRB + 62 BelgiumTSC; 34 772 train / 11 109 test). "
         f"При честном групповом разбиении RTSD по sign_id спайковая модель достигла общей точности {eu_m.get('accuracy', 0):.4f} (Macro F1 = {eu_m.get('macro_f1', 0):.4f}), "
-        f"а на знаках стандарта СНГ/РБ — {eu_m.get('rtsd_accuracy', 0):.4f}. "
-        f"Основной источник ошибок — визуально близкие знаки скоростных ограничений при низком разрешении 28×28 и отсутствие унификации дублирующихся семантических классов между тремя национальными стандартами.",
+        f"а на знаках стандарта СНГ/РБ - {eu_m.get('rtsd_accuracy', 0):.4f}. "
+        f"Основной источник ошибок - визуально близкие знаки скоростных ограничений при низком разрешении 28×28 и отсутствие унификации дублирующихся семантических классов между тремя национальными стандартами.",
     )
 
     # ================= ЗАКЛЮЧЕНИЕ =================
@@ -464,11 +464,11 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     # ================= СПИСОК ИСТОЧНИКОВ =================
     _add_heading_centered(doc, "СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ")
     sources = [
-        "1. Shiu P. K. et al. A leaky integrate-and-fire computational model based on the connectome of the entire adult Drosophila brain reveals insights into sensorimotor processing // Nature. — 2024. — Vol. 634. — P. 210–219.",
-        "2. Dasgupta S., Stevens C. F., Navlakha S. A neural algorithm for a fundamental computing problem // Science. — 2017. — Vol. 358, Issue 6364. — P. 793–796.",
-        "3. Stallkamp J. et al. Man vs. computer: Benchmarking machine learning algorithms for traffic sign recognition // Neural Networks. — 2012. — Vol. 32. — P. 323–332 (GTSRB Dataset).",
-        "4. Shakhuro V. I., Konushin A. S. Russian traffic sign images dataset (RTSD) // Computer Optics. — 2016. — Vol. 40, № 2. — P. 294–300.",
-        "5. Timofte R., Zimmermann K., Van Gool L. Multi-view traffic sign detection, recognition, and 3D localisation // Machine Vision and Applications. — 2014 (BelgiumTSC Dataset).",
+        "1. Shiu P. K. et al. A leaky integrate-and-fire computational model based on the connectome of the entire adult Drosophila brain reveals insights into sensorimotor processing // Nature. - 2024. - Vol. 634. - P. 210–219.",
+        "2. Dasgupta S., Stevens C. F., Navlakha S. A neural algorithm for a fundamental computing problem // Science. - 2017. - Vol. 358, Issue 6364. - P. 793–796.",
+        "3. Stallkamp J. et al. Man vs. computer: Benchmarking machine learning algorithms for traffic sign recognition // Neural Networks. - 2012. - Vol. 32. - P. 323–332 (GTSRB Dataset).",
+        "4. Shakhuro V. I., Konushin A. S. Russian traffic sign images dataset (RTSD) // Computer Optics. - 2016. - Vol. 40, № 2. - P. 294–300.",
+        "5. Timofte R., Zimmermann K., Van Gool L. Multi-view traffic sign detection, recognition, and 3D localisation // Machine Vision and Applications. - 2014 (BelgiumTSC Dataset).",
     ]
     for s in sources:
         _add_body(doc, s, indent=False)
@@ -573,7 +573,7 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     _add_bullets(
         s3,
         [
-            "L2 gain control: x̃ = x / (||x||₂ + ε) — инвариантность к общей яркости кадра.",
+            "L2 gain control: x̃ = x / (||x||₂ + ε) - инвариантность к общей яркости кадра.",
             "Спайковая динамика LIF: v(t) = 0.85·v(t−1) + s_in(t)·W_KC, где s_in(t) ~ Bernoulli(0.5·x̃ / max(x̃)).",
             "Глобальное торможение APL: на каждом шаге спайкуют строго top-k (argpartition) нейронов выше порога v_th = 0.5.",
             "Декодер MBON: минимизация Cross-Entropy с L2-регуляризацией (AdamW / LogisticRegression).",
@@ -590,10 +590,10 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     _add_bullets(
         s4,
         [
-            "GTSRB (Германия): 43 класса — нет синего квадратного пешеходного перехода РБ (5.16).",
+            "GTSRB (Германия): 43 класса - нет синего квадратного пешеходного перехода РБ (5.16).",
             "Расширение базы: добавлены RTSD (119 классов СНГ/ГОСТ/СТБ) и BelgiumTSC (62 класса Европы).",
             "Итоговая объединённая выборка: 224 класса, 34 772 train / 11 109 test изображений.",
-            "Честный сплит: в RTSD использован GroupShuffleSplit по sign_id — кадры одного трека не попадают одновременно в Train и Test.",
+            "Честный сплит: в RTSD использован GroupShuffleSplit по sign_id - кадры одного трека не попадают одновременно в Train и Test.",
             "Подбор гиперпараметров: разреженность k-WTA подбиралась строго на Validation (20% train).",
         ],
         size=18,
@@ -635,8 +635,8 @@ def build_pptx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         [
             f"FlyWire v783 (12 000 нейронов, {fw_r.get('n_synapses', 0):,} синапсов): Accuracy {fw_r.get('accuracy', 0)*100:.2f}% при активности всего {fw_r.get('active_pct', 0)}% нейронов (mean rate 0.1114).",
             f"Контроль (signed degree-preserving rewiring): Accuracy {fw_s.get('accuracy', 0)*100:.2f}%, но при втрое большей спайковой нагрузке ({fw_s.get('active_pct', 0)}% активных, rate 0.3582).",
-            f"Европа + СНГ (224 класса, GroupShuffleSplit): общая Accuracy {eu_m.get('accuracy', 0)*100:.2f}%, по знакам СНГ/РБ — {eu_m.get('rtsd_accuracy', 0)*100:.2f}%.",
-            "Ограничение: случайный маппинг входов в FlyWire по степени не воспроизводит ретинотопию — это направление дальнейшего развития.",
+            f"Европа + СНГ (224 класса, GroupShuffleSplit): общая Accuracy {eu_m.get('accuracy', 0)*100:.2f}%, по знакам СНГ/РБ - {eu_m.get('rtsd_accuracy', 0)*100:.2f}%.",
+            "Ограничение: случайный маппинг входов в FlyWire по степени не воспроизводит ретинотопию - это направление дальнейшего развития.",
         ],
         size=17,
     )
