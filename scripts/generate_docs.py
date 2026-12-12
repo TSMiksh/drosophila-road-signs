@@ -95,22 +95,55 @@ def _add_bullet(doc: Document, lead: str, text: str) -> None:
     r2.font.color.rgb = RGBColor(0, 0, 0)
 
 
-def _render_latex_formula(doc: Document, latex: str, idx: int, height_in: float = 0.65) -> None:
-    """Рендерит LaTeX-формулу в крупный чёткий 300 DPI PNG (совместимо с Word и Google Docs)."""
-    out_png = FORMULAS_DIR / f"formula_{idx}.png"
-    fig = plt.figure(figsize=(7, 1.4), dpi=300)
-    fig.patch.set_facecolor("white")
-    ax = fig.add_axes([0, 0, 1, 1])
-    ax.axis("off")
-    ax.text(0.5, 0.5, f"${latex}$", fontsize=24, ha="center", va="center", color="black")
-    fig.savefig(out_png, dpi=300, bbox_inches="tight", pad_inches=0.04, facecolor="white")
-    plt.close(fig)
+def _add_omml_xml(doc: Document, inner_omml: str) -> None:
+    """Вставляет нативное векторное уравнение Word/Google Docs (OMML, Cambria Math 14 pt)."""
+    from docx.oxml import parse_xml
 
+    omml = (
+        '<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" '
+        'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<m:oMath>{inner_omml}</m:oMath>"
+        "</m:oMathPara>"
+    )
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.space_before = Pt(6)
-    p.paragraph_format.space_after = Pt(10)
-    p.add_run().add_picture(str(out_png), height=Inches(height_in))
+    p.paragraph_format.space_before = Pt(4)
+    p.paragraph_format.space_after = Pt(8)
+    p._p.append(parse_xml(omml))
+
+
+def _m_r(text: str) -> str:
+    return (
+        "<m:r>"
+        '<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/><w:sz w:val="28"/></w:rPr>'
+        f"<m:t>{text}</m:t>"
+        "</m:r>"
+    )
+
+
+def _m_sub(base: str, sub: str) -> str:
+    return f"<m:sSub><m:e>{base}</m:e><m:sub>{sub}</m:sub></m:sSub>"
+
+
+def _m_sup(base: str, sup: str) -> str:
+    return f"<m:sSup><m:e>{base}</m:e><m:sup>{sup}</m:sup></m:sSup>"
+
+
+def _m_subsup(base: str, sub: str, sup: str) -> str:
+    return f"<m:sSubSup><m:e>{base}</m:e><m:sub>{sub}</m:sub><m:sup>{sup}</m:sup></m:sSubSup>"
+
+
+def _m_frac(num: str, den: str) -> str:
+    return f"<m:f><m:num>{num}</m:num><m:den>{den}</m:den></m:f>"
+
+
+def _m_sum(sub: str, sup: str, expr: str) -> str:
+    return (
+        "<m:nary>"
+        '<m:naryPr><m:chr m:val="∑"/></m:naryPr>'
+        f"<m:sub>{sub}</m:sub><m:sup>{sup}</m:sup><m:e>{expr}</m:e>"
+        "</m:nary>"
+    )
 
 
 def _add_figure(doc: Document, img_path: Path, caption: str, width_in: float = 5.6) -> None:
@@ -255,17 +288,13 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         doc,
         "1. Предобработка сетчатки и зрительной доли (Optic Lobe). Изображение приводится к разрешению 28×28 (784 омматидия). Для яркости L = 0.299R + 0.587G + 0.114B вычисляется разность гауссиан (DoG), разделяемая на ON- и OFF-каналы ламины:",
     )
-    _render_latex_formula(
+    _add_omml_xml(
         doc,
-        r"\mathrm{DoG}(L) = G(L, \sigma_1) - G(L, \sigma_2)",
-        idx=1,
-        height_in=0.48,
+        _m_r("DoG(L) = G(L, ") + _m_sub(_m_r("σ"), _m_r("1")) + _m_r(") − G(L, ") + _m_sub(_m_r("σ"), _m_r("2")) + _m_r(")"),
     )
-    _render_latex_formula(
+    _add_omml_xml(
         doc,
-        r"\mathrm{ON} = \max(0, \mathrm{DoG}(L)), \qquad \mathrm{OFF} = \max(0, -\mathrm{DoG}(L))",
-        idx=2,
-        height_in=0.48,
+        _m_r("ON = max(0, DoG(L)),   OFF = max(0, −DoG(L))"),
     )
     _add_rich_body(
         doc,
@@ -279,7 +308,10 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
             (" (28×28×9) подвергается L2-нормировке (gain control):", None),
         ],
     )
-    _render_latex_formula(doc, r"\tilde{x} = \frac{x}{\|x\|_2 + \varepsilon}", idx=3, height_in=0.78)
+    _add_omml_xml(
+        doc,
+        _m_r("x̃ = ") + _m_frac(_m_r("x"), _m_sub(_m_r("‖x‖"), _m_r("2")) + _m_r(" + ε")),
+    )
 
     _add_rich_body(
         doc,
@@ -305,17 +337,13 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         doc,
         "В спайковом режиме (LIF + Poisson) за T = 20 шагов входные спайки кодируются распределением Бернулли с вероятностью пропорциональной x̃ и интегрируются мембранным потенциалом клеток Кеньона:",
     )
-    _render_latex_formula(
+    _add_omml_xml(
         doc,
-        r"v(t) = \lambda \cdot v(t-1) + s_{\mathrm{in}}(t)\, W_{\mathrm{KC}}, \qquad \lambda = 0.85",
-        idx=4,
-        height_in=0.48,
+        _m_r("v(t) = λ · v(t − 1) + ") + _m_sub(_m_r("s"), _m_r("in")) + _m_r("(t) · ") + _m_sub(_m_r("W"), _m_r("KC")) + _m_r(",   λ = 0.85"),
     )
-    _render_latex_formula(
+    _add_omml_xml(
         doc,
-        r"z = \frac{1}{T}\sum_{t=1}^{T} s_{\mathrm{KC}}(t)",
-        idx=5,
-        height_in=0.88,
+        _m_r("z = ") + _m_frac(_m_r("1"), _m_r("T")) + _m_sum(_m_r("t = 1"), _m_r("T"), _m_sub(_m_r("s"), _m_r("KC")) + _m_r("(t)")),
     )
     _add_rich_body(
         doc,
@@ -331,17 +359,19 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
         doc,
         "3. Декодер MBON и функция потерь. Считывающий слой Mushroom Body Output Neurons (MBON) реализуется как линейный классификатор поверх стандартизированного вектора ẑ:",
     )
-    _render_latex_formula(
+    _add_omml_xml(
         doc,
-        r"P(y = c \mid \hat{z}) = \frac{\exp(w_c^T \hat{z} + b_c)}{\sum_{j=0}^{C-1} \exp(w_j^T \hat{z} + b_j)}",
-        idx=6,
-        height_in=0.95,
+        _m_r("P(y = c | ẑ) = ")
+        + _m_frac(
+            _m_r("exp(") + _m_subsup(_m_r("w"), _m_r("c"), _m_r("T")) + _m_r("ẑ + ") + _m_sub(_m_r("b"), _m_r("c")) + _m_r(")"),
+            _m_sum(_m_r("j = 0"), _m_r("C − 1"), _m_r("exp(") + _m_subsup(_m_r("w"), _m_r("j"), _m_r("T")) + _m_r("ẑ + ") + _m_sub(_m_r("b"), _m_r("j")) + _m_r(")")),
+        ),
     )
-    _render_latex_formula(
+    _add_omml_xml(
         doc,
-        r"\mathcal{L} = -\sum_{i=1}^{N} \log P(y_i \mid \hat{z}_i) + \alpha \|W\|_2^2",
-        idx=7,
-        height_in=0.88,
+        _m_r("L = −")
+        + _m_sum(_m_r("i = 1"), _m_r("N"), _m_r("log P(") + _m_sub(_m_r("y"), _m_r("i")) + _m_r(" | ") + _m_sub(_m_r("ẑ"), _m_r("i")) + _m_r(")"))
+        + _m_r(" + α") + _m_subsup(_m_r("‖W‖"), _m_r("2"), _m_r("2")),
     )
     _add_rich_body(
         doc,
