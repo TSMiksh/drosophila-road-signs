@@ -312,8 +312,9 @@ def load_belgium_tsc(
     base_dir: str = "data/belgium_tsc",
     max_per_class: int = 350,
     seed: int = 42,
-) -> Tuple[List[Image.Image], np.ndarray, List[Image.Image], np.ndarray, Dict[int, str]]:
-    """Загружает европейский датасет BelgiumTSC (62 класса)."""
+    return_groups: bool = False,
+):
+    """Загружает европейский датасет BelgiumTSC (62 класса) с track_id из имён файлов."""
     rng = np.random.default_rng(seed)
     root = Path(base_dir)
     train_root = root / "Training"
@@ -326,6 +327,7 @@ def load_belgium_tsc(
     def _read_split(split_root: Path):
         imgs: List[Image.Image] = []
         lbls: List[int] = []
+        grps: List[str] = []
         for cname in class_dirs:
             cdir = split_root / cname
             if not cdir.exists():
@@ -338,8 +340,11 @@ def load_belgium_tsc(
                 with Image.open(p) as im:
                     imgs.append(im.convert("RGB"))
                 lbls.append(cls_to_id[cname])
-        return imgs, np.array(lbls, dtype=np.int64)
+                track_prefix = p.stem.split("_")[0]
+                grps.append(f"be_{cname}_{track_prefix}")
+        return imgs, np.array(lbls, dtype=np.int64), np.asarray(grps)
 
-    X_tr, y_tr = _read_split(train_root)
-    X_te, y_te = _read_split(test_root)
-    return X_tr, y_tr, X_te, y_te, id_to_name
+    X_tr, y_tr, g_tr = _read_split(train_root)
+    X_te, y_te, _ = _read_split(test_root)
+    result = (X_tr, y_tr, X_te, y_te, id_to_name)
+    return (*result, g_tr) if return_groups else result

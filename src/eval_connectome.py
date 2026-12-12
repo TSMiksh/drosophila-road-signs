@@ -56,10 +56,20 @@ def main() -> None:
     shuffled_brain = FlyConnectomeBrain(input_dim=X_tr_fly.shape[1], n_neurons=12000, shuffle_edges=True)
     shuf_res = eval_reservoir("Shuffled Connectome (control)", shuffled_brain, X_tr_fly, y_tr, X_te_fly, y_te)
 
+    no_rec_brain = FlyConnectomeBrain(input_dim=X_tr_fly.shape[1], n_neurons=12000, no_recurrence=True)
+    no_rec_res = eval_reservoir("No-Recurrence (control)", no_rec_brain, X_tr_fly, y_tr, X_te_fly, y_te)
+
     out_path = Path("results/connectome_metrics.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(
-        json.dumps({"FlyWire v783 Connectome": real_res, "Shuffled Connectome": shuf_res}, indent=2),
+        json.dumps(
+            {
+                "FlyWire v783 Connectome": real_res,
+                "Shuffled Connectome": shuf_res,
+                "No-Recurrence Control": no_rec_res,
+            },
+            indent=2,
+        ),
         encoding="utf-8",
     )
     print(f"Сохранено в {out_path}")

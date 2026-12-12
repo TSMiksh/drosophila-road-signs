@@ -31,7 +31,6 @@ class TestFlyPipeline(unittest.TestCase):
         X = rng.random((10, 100), dtype=np.float32)
         Z = fb.encode(X)
         self.assertEqual(Z.shape, (10, n_kc))
-        # Проверяем, что активных нейронов строго <= k_expected (без раздувания при ничьих)
         active_counts = np.count_nonzero(Z, axis=1)
         self.assertTrue(np.all(active_counts <= k_expected))
         self.assertTrue(np.all(active_counts > 0))
@@ -64,6 +63,7 @@ class TestFlyPipeline(unittest.TestCase):
 
     def test_group_split(self) -> None:
         from src.dataset import grouped_split_indices
+
         y = np.repeat([0, 1, 2], 12)
         groups = np.repeat(np.arange(12), 3)
         tr, te = grouped_split_indices(y, groups)
@@ -91,10 +91,6 @@ class TestFlyPipeline(unittest.TestCase):
         self.assertEqual(len(set(zip(pre, result))), len(pre))
         self.assertTrue(np.all(pre != result))
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_safe_rb_split_small_classes(self) -> None:
         from finetune_rb import _safe_rb_split
 
@@ -112,4 +108,5 @@ if __name__ == "__main__":
         self.assertIn("training_status", payload)
 
 
-    # --- extra tests ---
+if __name__ == "__main__":
+    unittest.main()

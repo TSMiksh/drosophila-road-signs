@@ -39,8 +39,8 @@ def main(seed: int = 42) -> None:
     X_tr_gtsrb, y_tr_gtsrb, X_te_gtsrb, y_te_gtsrb, names_gtsrb, groups_gtsrb = load_gtsrb(
         max_train_per_class=300, max_test_per_class=100, seed=seed, return_groups=True
     )
-    X_tr_be, y_tr_be, X_te_be, y_te_be, names_be = load_belgium_tsc(
-        max_per_class=250, seed=seed
+    X_tr_be, y_tr_be, X_te_be, y_te_be, names_be, groups_be = load_belgium_tsc(
+        max_per_class=250, seed=seed, return_groups=True
     )
 
     offset_gtsrb = len(names_rtsd)
@@ -88,10 +88,12 @@ def main(seed: int = 42) -> None:
     # Выделяем Validation (15%) для early stopping без утечки в Test
     tr_r, val_r = grouped_split_indices(y_tr_rtsd, groups_rtsd, test_size=0.15, seed=seed)
     tr_g, val_g = grouped_split_indices(y_tr_gtsrb, groups_gtsrb, test_size=0.15, seed=seed)
-    # BelgiumTSC loader currently exposes no verified physical-track identifiers.
-    tr_b, val_b = train_test_split(
-        np.arange(len(y_tr_be)), test_size=0.15, stratify=y_tr_be, random_state=seed
-    )
+    try:
+        tr_b, val_b = grouped_split_indices(y_tr_be, groups_be, test_size=0.15, seed=seed)
+    except ValueError:
+        tr_b, val_b = train_test_split(
+            np.arange(len(y_tr_be)), test_size=0.15, stratify=y_tr_be, random_state=seed
+        )
     idx_tr = np.concatenate([tr_r, tr_g + len(y_tr_rtsd), tr_b + len(y_tr_rtsd) + len(y_tr_gtsrb)])
     idx_val = np.concatenate([val_r, val_g + len(y_tr_rtsd), val_b + len(y_tr_rtsd) + len(y_tr_gtsrb)])
     if set(np.unique(y_train_all[idx_tr])) != set(class_names) or set(np.unique(y_train_all[idx_val])) != set(class_names):

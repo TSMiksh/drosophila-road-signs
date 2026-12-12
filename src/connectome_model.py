@@ -29,6 +29,7 @@ class FlyConnectomeBrain(BaseFlyBrain):
         v_th: float = 1.0,
         syn_scale: float = 0.03,
         shuffle_edges: bool = False,
+        no_recurrence: bool = False,
         seed: int = 42,
     ):
         self.input_dim = input_dim
@@ -41,12 +42,20 @@ class FlyConnectomeBrain(BaseFlyBrain):
         self.v_th = v_th
         self.syn_scale = syn_scale
         self.shuffle_edges = shuffle_edges
+        self.no_recurrence = no_recurrence
         self.seed = seed
 
         (self.W_conn, self.input_indices, self.n_connections, self.n_exc, self.n_inh,
          self.rewired_fraction, self.absolute_connectivity_weight) = self._load_connectome(
             parquet_path, n_neurons, n_input_neurons, syn_scale, shuffle_edges, seed
         )
+        if no_recurrence:
+            self.W_conn = sparse.csr_matrix((n_neurons, n_neurons), dtype=np.float32)
+            self.n_connections = 0
+            self.n_exc = 0
+            self.n_inh = 0
+            self.rewired_fraction = 0.0
+            self.absolute_connectivity_weight = 0.0
         self.n_synapses = self.n_connections  # legacy name; counts neuron-pair edges, not contacts
         self.W_in = self._build_input_projection(input_dim, n_input_neurons, k_in, seed)
 
