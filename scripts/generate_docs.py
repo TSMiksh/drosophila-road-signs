@@ -95,21 +95,21 @@ def _add_bullet(doc: Document, lead: str, text: str) -> None:
     r2.font.color.rgb = RGBColor(0, 0, 0)
 
 
-def _render_latex_formula(doc: Document, latex: str, idx: int, height_in: float = 0.42) -> None:
-    """Рендерит LaTeX-формулу в чёткий 300 DPI PNG (совместимо с Word и Google Docs)."""
+def _render_latex_formula(doc: Document, latex: str, idx: int, height_in: float = 0.65) -> None:
+    """Рендерит LaTeX-формулу в крупный чёткий 300 DPI PNG (совместимо с Word и Google Docs)."""
     out_png = FORMULAS_DIR / f"formula_{idx}.png"
-    fig = plt.figure(figsize=(8, 1.2), dpi=300)
+    fig = plt.figure(figsize=(7, 1.4), dpi=300)
     fig.patch.set_facecolor("white")
     ax = fig.add_axes([0, 0, 1, 1])
     ax.axis("off")
-    ax.text(0.5, 0.5, f"${latex}$", fontsize=18, ha="center", va="center", color="black")
-    fig.savefig(out_png, dpi=300, bbox_inches="tight", pad_inches=0.06, facecolor="white")
+    ax.text(0.5, 0.5, f"${latex}$", fontsize=24, ha="center", va="center", color="black")
+    fig.savefig(out_png, dpi=300, bbox_inches="tight", pad_inches=0.04, facecolor="white")
     plt.close(fig)
 
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.space_before = Pt(4)
-    p.paragraph_format.space_after = Pt(8)
+    p.paragraph_format.space_before = Pt(6)
+    p.paragraph_format.space_after = Pt(10)
     p.add_run().add_picture(str(out_png), height=Inches(height_in))
 
 
@@ -257,9 +257,15 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     )
     _render_latex_formula(
         doc,
-        r"\mathrm{DoG}(L) = G(L, \sigma_1) - G(L, \sigma_2), \quad \mathrm{ON} = \max(0, \mathrm{DoG}(L)), \quad \mathrm{OFF} = \max(0, -\mathrm{DoG}(L))",
+        r"\mathrm{DoG}(L) = G(L, \sigma_1) - G(L, \sigma_2)",
         idx=1,
-        height_in=0.40,
+        height_in=0.48,
+    )
+    _render_latex_formula(
+        doc,
+        r"\mathrm{ON} = \max(0, \mathrm{DoG}(L)), \qquad \mathrm{OFF} = \max(0, -\mathrm{DoG}(L))",
+        idx=2,
+        height_in=0.48,
     )
     _add_rich_body(
         doc,
@@ -273,7 +279,7 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
             (" (28×28×9) подвергается L2-нормировке (gain control):", None),
         ],
     )
-    _render_latex_formula(doc, r"\tilde{x} = \frac{x}{\|x\|_2 + \varepsilon}", idx=2, height_in=0.48)
+    _render_latex_formula(doc, r"\tilde{x} = \frac{x}{\|x\|_2 + \varepsilon}", idx=3, height_in=0.78)
 
     _add_rich_body(
         doc,
@@ -301,9 +307,15 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     )
     _render_latex_formula(
         doc,
-        r"v(t) = \lambda \cdot v(t-1) + s_{\mathrm{in}}(t)\, W_{\mathrm{KC}}, \quad \lambda = 0.85, \quad z = \frac{1}{T}\sum_{t=1}^{T} s_{\mathrm{KC}}(t)",
-        idx=3,
-        height_in=0.52,
+        r"v(t) = \lambda \cdot v(t-1) + s_{\mathrm{in}}(t)\, W_{\mathrm{KC}}, \qquad \lambda = 0.85",
+        idx=4,
+        height_in=0.48,
+    )
+    _render_latex_formula(
+        doc,
+        r"z = \frac{1}{T}\sum_{t=1}^{T} s_{\mathrm{KC}}(t)",
+        idx=5,
+        height_in=0.88,
     )
     _add_rich_body(
         doc,
@@ -321,9 +333,15 @@ def build_docx(metrics: dict, ablation: dict, connectome: dict) -> Path:
     )
     _render_latex_formula(
         doc,
-        r"P(y = c \mid \hat{z}) = \frac{\exp(w_c^T \hat{z} + b_c)}{\sum_{j=0}^{C-1} \exp(w_j^T \hat{z} + b_j)}, \quad \mathcal{L} = -\sum_{i=1}^{N} \log P(y_i \mid \hat{z}_i) + \alpha \|W\|_2^2",
-        idx=4,
-        height_in=0.56,
+        r"P(y = c \mid \hat{z}) = \frac{\exp(w_c^T \hat{z} + b_c)}{\sum_{j=0}^{C-1} \exp(w_j^T \hat{z} + b_j)}",
+        idx=6,
+        height_in=0.95,
+    )
+    _render_latex_formula(
+        doc,
+        r"\mathcal{L} = -\sum_{i=1}^{N} \log P(y_i \mid \hat{z}_i) + \alpha \|W\|_2^2",
+        idx=7,
+        height_in=0.88,
     )
     _add_rich_body(
         doc,
