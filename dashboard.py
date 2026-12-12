@@ -73,6 +73,16 @@ def build_status_payload() -> Dict[str, Any]:
 
     fly_brain = bundle.get("fly_brain")
     class_names = bundle.get("class_names", {})
+    bundle_metrics = bundle.get("metrics")
+    if not bundle_metrics and metrics:
+        # Подбираем метрику, соответствующую числу классов загруженной модели
+        if len(class_names) > 50:
+            for k, v in metrics.items():
+                if "224" in k or "EU+CIS" in k:
+                    bundle_metrics = {"name": k, **v}
+                    break
+        elif "Fly Brain (Spiking LIF)" in metrics:
+            bundle_metrics = {"name": "Fly Brain (Spiking LIF)", **metrics["Fly Brain (Spiking LIF)"]}
 
     return {
         "model_loaded": bool(bundle),
@@ -80,6 +90,7 @@ def build_status_payload() -> Dict[str, Any]:
         "k_in": getattr(fly_brain, "k_in", 0),
         "sparsity": getattr(fly_brain, "sparsity", 0.0),
         "num_classes": len(class_names),
+        "active_metrics": bundle_metrics or {},
         "metrics": metrics,
         "ablation": ablation,
         "training_status": training_status,

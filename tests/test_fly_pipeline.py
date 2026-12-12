@@ -94,3 +94,22 @@ class TestFlyPipeline(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_safe_rb_split_small_classes(self) -> None:
+        from finetune_rb import _safe_rb_split
+
+        Z = np.zeros((3, 10), dtype=np.float32)
+        y = np.array([0, 1, 2], dtype=np.int64)
+        Z_tr, Z_val, y_tr, y_val = _safe_rb_split(Z, y)
+        self.assertEqual(len(Z_tr), 3)
+        self.assertEqual(len(Z_val), 3)
+
+    def test_dashboard_status_payload(self) -> None:
+        import dashboard
+
+        payload = dashboard.build_status_payload()
+        self.assertIn("active_metrics", payload)
+        self.assertIn("training_status", payload)
+
+
+    # --- extra tests ---

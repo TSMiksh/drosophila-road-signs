@@ -111,10 +111,16 @@ def main(seed: int = 42) -> None:
 
     preds = mbon.predict(Z_te)
     acc = float(accuracy_score(y_test, preds))
-    f1 = float(f1_score(y_test, preds, labels=sorted(class_names), average="macro", zero_division=0))
+    f1_all = float(f1_score(y_test, preds, labels=sorted(class_names), average="macro", zero_division=0))
+    tested_labels = sorted(set(y_test.tolist()))
+    missing_test_classes = len(class_names) - len(tested_labels)
+    f1_tested = float(f1_score(y_test, preds, labels=tested_labels, average="macro", zero_division=0))
     acc_cis = float(accuracy_score(y_te_rtsd, mbon.predict(Z_te[: len(y_te_rtsd)])))
 
-    print(f"  -> Общая Accuracy ({len(class_names)} классов): {acc:.4f} | Macro F1: {f1:.4f}")
+    print(
+        f"  -> Общая Accuracy ({len(class_names)} классов, в Test представлено {len(tested_labels)}): "
+        f"{acc:.4f} | Macro F1 (all): {f1_all:.4f} | Macro F1 (tested): {f1_tested:.4f}"
+    )
     print(f"  -> Отдельно на знаках СНГ/РБ (RTSD, group split): {acc_cis:.4f}")
 
     offsets = {
@@ -124,6 +130,14 @@ def main(seed: int = 42) -> None:
         "rtsd_count": len(names_rtsd),
         "gtsrb_count": len(names_gtsrb),
         "belgium_count": len(names_be),
+    }
+    run_metrics = {
+        "accuracy": acc,
+        "macro_f1": f1_all,
+        "macro_f1_tested": f1_tested,
+        "test_covered_classes": len(tested_labels),
+        "missing_test_classes": missing_test_classes,
+        "rtsd_accuracy": acc_cis,
     }
     config = {
         "script": "src.train_europe_cis",
@@ -149,24 +163,21 @@ def main(seed: int = 42) -> None:
             "class_names": class_names,
             "offsets": offsets,
             "config": config,
+            "metrics": {"name": f"Fly Brain Spiking ({len(class_names)} EU+CIS)", **run_metrics},
         },
         "models/fly_brain_bundle.joblib",
     )
 
     metrics_path = Path("results/metrics.json")
     metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.exists() else {}
-    metrics[f"Fly Brain Spiking ({len(class_names)} EU+CIS)"] = {
-        "accuracy": acc,
-        "macro_f1": f1,
-        "rtsd_accuracy": acc_cis,
-    }
+    metrics[f"Fly Brain Spiking ({len(class_names)} EU+CIS)"] = run_metrics
     metrics_path.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
     Path("results/run_config.json").write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
 
     write_status(
         "idle",
         f"Обучение завершено • {len(class_names)} классов (Европа + СНГ)",
-        f"СНГ Accuracy: {acc_cis * 100:.2f}% | Общая: {acc * 100:.2f}% | Macro F1: {f1:.4f}",
+        f"СНГ Accuracy: {acc_cis * 100:.2f}% | Общая: {acc * 100:.2f}% | Macro F1: {f1_all:.4f} (tested: {f1_tested:.4f})",
         100,
     )
     print("Готово! Обновлённая модель (Европа + СНГ) сохранена в models/fly_brain_bundle.joblib")

@@ -243,7 +243,12 @@
           bestF1 = m.macro_f1;
         }
       }
-      if (bestAcc > 0) {
+      const am = data.active_metrics || {};
+      if (am.accuracy) {
+        document.getElementById("kpi-acc").textContent = `${(am.accuracy * 100).toFixed(2)}%`;
+        const extra = am.rtsd_accuracy ? ` • СНГ: ${(am.rtsd_accuracy * 100).toFixed(2)}%` : "";
+        document.getElementById("kpi-f1").textContent = `Macro F1: ${am.macro_f1.toFixed(4)}${extra} (${data.num_classes} кл.)`;
+      } else if (bestAcc > 0) {
         document.getElementById("kpi-acc").textContent = `${(bestAcc * 100).toFixed(2)}%`;
         document.getElementById("kpi-f1").textContent = `Macro F1: ${bestF1.toFixed(4)}`;
       }

@@ -14,6 +14,17 @@ from src.dataset import load_belgium_tsc, load_custom_rb_folder, load_gtsrb, loa
 from src.fly_model import TorchLinearMBON
 
 
+def _safe_rb_split(Z: np.ndarray, y: np.ndarray, test_size: float = 0.25, seed: int = 42):
+    counts = np.bincount(y)
+    min_count = int(counts[counts > 0].min()) if len(counts) else 0
+    if len(Z) < 4 or min_count < 2:
+        return Z, Z, y, y
+    n_classes = int((counts > 0).sum())
+    if int(len(Z) * test_size) < n_classes:
+        return train_test_split(Z, y, test_size=test_size, random_state=seed)
+    return train_test_split(Z, y, test_size=test_size, stratify=y, random_state=seed)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Дообучение модели мозга мухи на новых фотографиях знаков РБ"
@@ -59,9 +70,7 @@ def main() -> None:
         y_rb = np.array([name_to_id[s] for s in rb_str_labels], dtype=np.int64)
         new_class_names = {i: name for name, i in name_to_id.items()}
 
-        Z_tr, Z_val, y_tr, y_val = train_test_split(
-            Z_rb, y_rb, test_size=0.25, stratify=y_rb, random_state=42
-        )
+        Z_tr, Z_val, y_tr, y_val = _safe_rb_split(Z_rb, y_rb, test_size=0.25, seed=42)
         mbon = make_pipeline(
             StandardScaler(with_mean=False),
             LogisticRegression(alpha=2.0, max_iter=500),
@@ -132,9 +141,7 @@ def main() -> None:
             y_rb_ids.append(name_to_id[s])
 
         y_rb = np.array(y_rb_ids, dtype=np.int64)
-        Z_rb_tr, Z_rb_val, y_rb_tr, y_rb_val = train_test_split(
-            Z_rb, y_rb, test_size=0.25, stratify=y_rb, random_state=42
-        )
+        Z_rb_tr, Z_rb_val, y_rb_tr, y_rb_val = _safe_rb_split(Z_rb, y_rb, test_size=0.25, seed=42)
 
         repeat_factor = max(1, min(10, len(Z_tr_base) // max(1, len(Z_rb_tr) * 5)))
         Z_combined = np.vstack([Z_tr_base, np.tile(Z_rb_tr, (repeat_factor, 1))])
