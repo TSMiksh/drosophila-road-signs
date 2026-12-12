@@ -106,6 +106,116 @@ class TestFlyPipeline(unittest.TestCase):
         payload = dashboard.build_status_payload()
         self.assertIn("active_metrics", payload)
         self.assertIn("training_status", payload)
+        if not payload["model_loaded"]:
+            self.assertEqual(payload["active_metrics"], {})
+
+    def test_logreg_classifiers_and_mean_rate(self) -> None:
+        from src.ablation import _make_mbon_logreg
+        from src.baseline import evaluate_raw_linear_baseline
+        from src.connectome_model import FlyConnectomeBrain
+        from src.eval_connectome import eval_reservoir
+
+        rng = np.random.default_rng(10)
+        X_tr = rng.normal(size=(24, 20)).astype(np.float32)
+        y_tr = np.repeat([0, 1, 2], 8)
+        X_te = rng.normal(size=(12, 20)).astype(np.float32)
+        y_te = np.repeat([0, 1, 2], 4)
+
+        res_base = evaluate_raw_linear_baseline(X_tr, y_tr, X_te, y_te, max_iter=100)
+        self.assertIn("accuracy", res_base)
+        self.assertIn("macro_f1", res_base)
+
+        clf = _make_mbon_logreg(max_iter=100)
+        clf.fit(np.abs(X_tr), y_tr)
+        self.assertEqual(len(clf.predict(np.abs(X_te))), 12)
+
+        brain = FlyConnectomeBrain.__new__(FlyConnectomeBrain)
+        brain.n_connections = 12
+        brain.n_exc = 8
+        brain.n_inh = 4
+        brain.rewired_fraction = 0.0
+        brain.absolute_connectivity_weight = 24.0
+        brain.encode = lambda x: np.abs(x)
+        res_conn = eval_reservoir("Mock", brain, X_tr, y_tr, X_te, y_te)
+        self.assertIn("mean_rate", res_conn)
+        self.assertEqual(res_conn["n_connections"], 12)
+
+    def test_torch_mbon_val_macro_f1_early_stopping(self) -> None:
+        rng = np.random.default_rng(11)
+        X = rng.normal(size=(36, 16)).astype(np.float32)
+        y = np.arange(36) % 3
+        m = TorchLinearMBON(in_features=16, num_classes=3, epochs=3, seed=42, early_stopping_metric="val_macro_f1")
+        m.fit(X[:24], y[:24], X_val=X[24:], y_val=y[24:])
+        self.assertEqual(len(m.predict(X[24:])), 12)
+
+    def test_isolated_run_and_doc_generator(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from docx import Document
+        from pptx import Presentation
+        from scripts.generate_docs import build_docx, build_pptx
+        from src.run_utils import save_isolated_run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            run_dir = save_isolated_run(
+                "unit_test",
+                config={"script": "tests", "seed": 42},
+                metrics={"m": {"accuracy": 0.9}},
+                results_dir=tmp_path,
+                run_id="test_run_001",
+            )
+            self.assertTrue((run_dir / "config.json").exists())
+            self.assertTrue((run_dir / "metrics.json").exists())
+
+            metrics = {
+                "Raw Pixels (LogReg)": {"accuracy": 0.91, "macro_f1": 0.90},
+                "Fly Brain (MB k-WTA)": {"accuracy": 0.92, "macro_f1": 0.91},
+                "Fly Brain (Spiking LIF)": {"accuracy": 0.95, "macro_f1": 0.94},
+                "SimpleCNN (ref)": {"accuracy": 0.89, "macro_f1": 0.88},
+                "Fly Brain Spiking (224 EU+CIS)": {"accuracy": 0.73, "macro_f1": 0.66, "rtsd_accuracy": 0.76},
+            }
+            ablation = {
+                "noise_curves": {"Fly Brain (Spiking LIF)": [0.95, 0.93, 0.91], "Raw Pixels (LogReg)": [0.91, 0.90, 0.89]},
+                "rate_best_sparsity": 0.2,
+                "rate_best_test_accuracy": 0.94,
+                "spiking_best_sparsity": 0.05,
+                "spiking_best_test_accuracy": 0.95,
+            }
+            connectome = {
+                "FlyWire v783 Connectome": {
+                    "accuracy": 0.83,
+                    "macro_f1": 0.83,
+                    "n_connections": 1749080,
+                    "n_excitatory": 901403,
+                    "n_inhibitory": 847677,
+                    "active_pct": 33.99,
+                    "mean_rate": 0.1114,
+                },
+                "Shuffled Connectome": {
+                    "accuracy": 0.85,
+                    "macro_f1": 0.86,
+                    "n_connections": 1749080,
+                    "active_pct": 57.16,
+                    "mean_rate": 0.3582,
+                },
+            }
+            run_config = {"train_support": [10, 20], "validation_support": [3, 4], "test_support": [5, 0]}
+
+            docx_path = build_docx(metrics, ablation, connectome, run_config=run_config, out_dir=tmp_path)
+            pptx_path = build_pptx(metrics, ablation, connectome, run_config=run_config, out_dir=tmp_path)
+            doc_text = "\n".join(p.text for p in Document(str(docx_path)).paragraphs)
+            slide_text = "\n".join(
+                shape.text
+                for slide in Presentation(str(pptx_path)).slides
+                for shape in slide.shapes
+                if shape.has_text_frame
+            )
+            self.assertIn("1,749,080", doc_text)
+            self.assertIn("30 Train / 7 Validation / 5 Test", doc_text)
+            self.assertNotIn(", 0 парных связей", doc_text)
+            self.assertIn("1,749,080", slide_text)
+            self.assertIn("30 Train / 7 Validation / 5 Test", slide_text)
 
 
 if __name__ == "__main__":

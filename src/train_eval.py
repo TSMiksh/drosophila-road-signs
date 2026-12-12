@@ -9,7 +9,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
 from sklearn.decomposition import PCA
-from sklearn.linear_model import LogisticRegression
 from sklearn.manifold import TSNE
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 from sklearn.pipeline import make_pipeline
@@ -19,6 +18,7 @@ from src.baseline import evaluate_cnn_baseline, evaluate_raw_linear_baseline
 from src.dataset import load_gtsrb
 from src.fly_model import FlyMushroomBody
 from src.preprocessing import OmmatidiaPreprocessor
+from src.run_utils import make_logistic_regression, save_isolated_run
 
 
 def plot_comparison(results: Dict[str, Dict[str, float]], out_path: Path) -> None:
@@ -190,7 +190,7 @@ def main() -> None:
 
     mbon_clf = make_pipeline(
         StandardScaler(with_mean=False),
-        LogisticRegression(alpha=2.0, max_iter=500),
+        make_logistic_regression(alpha=2.0, max_iter=500),
     )
     mbon_clf.fit(Z_train, y_train)
     fly_preds = mbon_clf.predict(Z_test)
@@ -205,7 +205,7 @@ def main() -> None:
     )
 
     if args.run_spiking:
-        print("  -> Доп. прогон в спайковом режиме (LIF + Poisson)...")
+        print("  -> Доп. прогон в спайковом режиме (LIF + Bernoulli rate coding)...")
         fly_snn = FlyMushroomBody(
             input_dim=X_train_fly.shape[1],
             n_kc=args.n_kc,
@@ -218,7 +218,7 @@ def main() -> None:
         Z_test_snn = fly_snn.encode(X_test_fly)
         snn_clf = make_pipeline(
             StandardScaler(with_mean=False),
-            LogisticRegression(alpha=2.0, max_iter=500),
+            make_logistic_regression(alpha=2.0, max_iter=500),
         )
         snn_clf.fit(Z_train_snn, y_train)
         snn_preds = snn_clf.predict(Z_test_snn)
@@ -247,12 +247,22 @@ def main() -> None:
     # Сохраняем модель и графики (если включён спайковый режим — основным бандлом сохраняем спайковую модель)
     active_brain = fly_snn if args.run_spiking else fly_brain
     active_clf = snn_clf if args.run_spiking else mbon_clf
+    active_name = "Fly Brain (Spiking LIF)" if args.run_spiking else "Fly Brain (MB k-WTA)"
+    run_config = {
+        "script": "src.train_eval",
+        "dataset": "gtsrb_subset_10" if args.subset_10 else "gtsrb_full",
+        "args": vars(args),
+        "num_classes": len(class_names),
+        "train_count": len(X_train_imgs),
+        "test_count": len(X_test_imgs),
+    }
     bundle = {
         "preprocessor": prep,
         "fly_brain": active_brain,
         "mbon_clf": active_clf,
         "class_names": class_names,
-        "config": vars(args),
+        "config": run_config,
+        "metrics": {"name": active_name, **all_metrics[active_name]},
     }
     joblib.dump(bundle, models_dir / "fly_brain_bundle.joblib")
     if args.run_spiking:
@@ -262,15 +272,18 @@ def main() -> None:
                 "fly_brain": fly_brain,
                 "mbon_clf": mbon_clf,
                 "class_names": class_names,
-                "config": vars(args),
+                "config": run_config,
+                "metrics": {"name": "Fly Brain (MB k-WTA)", **fly_metrics},
             },
             models_dir / "fly_brain_rate_bundle.joblib",
         )
 
+    run_dir = save_isolated_run("gtsrb_eval", config=run_config, metrics=all_metrics, results_dir=results_dir)
+    run_config["run_id"] = run_dir.name
     with open(results_dir / "metrics.json", "w", encoding="utf-8") as f:
         json.dump(all_metrics, f, ensure_ascii=False, indent=2)
     with open(results_dir / "run_config.json", "w", encoding="utf-8") as f:
-        json.dump({"script": "src.train_eval", "args": vars(args), "num_classes": len(class_names)}, f, ensure_ascii=False, indent=2)
+        json.dump(run_config, f, ensure_ascii=False, indent=2)
 
     plot_comparison(all_metrics, results_dir / "comparison.png")
     plot_confusion(y_test, snn_preds if args.run_spiking else fly_preds, class_names, results_dir / "confusion_matrix.png")

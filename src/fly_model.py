@@ -154,9 +154,20 @@ class FlyMushroomBody(BaseFlyBrain):
 class TorchLinearMBON:
     """Линейный декодер MBON на PyTorch с воспроизводимым seed и валидацией."""
 
-    def __init__(self, in_features: int, num_classes: int, lr: float = 3e-3, epochs: int = 25, seed: int = 42):
+    def __init__(
+        self,
+        in_features: int,
+        num_classes: int,
+        lr: float = 3e-3,
+        epochs: int = 25,
+        seed: int = 42,
+        early_stopping_metric: str = "val_acc",
+    ):
         import torch
         import torch.nn as nn
+
+        if early_stopping_metric not in ("val_acc", "val_macro_f1"):
+            raise ValueError(f"Unsupported early_stopping_metric: {early_stopping_metric}")
 
         torch.manual_seed(seed)
         self.in_features = in_features
@@ -165,6 +176,7 @@ class TorchLinearMBON:
         self.lr = lr
         self.epochs = epochs
         self.seed = seed
+        self.early_stopping_metric = early_stopping_metric
         self.mean_: Optional[np.ndarray] = None
         self.std_: Optional[np.ndarray] = None
         self.linear = nn.Linear(in_features, num_classes)
@@ -222,21 +234,26 @@ class TorchLinearMBON:
             sched.step()
             avg_loss = total_loss / max(1, len(X_norm))
 
-            val_acc = None
+            val_score = None
             if X_val is not None and y_val is not None:
                 self.linear.eval()
                 with torch.no_grad():
                     val_preds = self.linear(X_val_t).argmax(dim=1).cpu().numpy()
-                val_acc = float(np.mean(val_preds == y_val))
-                if val_acc > best_val_acc:
-                    best_val_acc = val_acc
+                if self.early_stopping_metric == "val_macro_f1":
+                    from sklearn.metrics import f1_score
+
+                    val_score = float(f1_score(y_val, val_preds, average="macro", zero_division=0))
+                else:
+                    val_score = float(np.mean(val_preds == y_val))
+                if val_score > best_val_acc:
+                    best_val_acc = val_score
                     best_state = copy.deepcopy(self.linear.state_dict())
                     patience_left = 5
                 else:
                     patience_left -= 1
 
             if on_epoch is not None:
-                on_epoch(epoch, self.epochs, avg_loss, val_acc)
+                on_epoch(epoch, self.epochs, avg_loss, val_score)
 
             if X_val is not None and patience_left <= 0:
                 break

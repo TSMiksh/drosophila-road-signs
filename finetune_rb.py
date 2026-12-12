@@ -4,7 +4,6 @@ from typing import Dict, List
 
 import joblib
 import numpy as np
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
@@ -12,6 +11,7 @@ from sklearn.preprocessing import StandardScaler
 
 from src.dataset import load_belgium_tsc, load_custom_rb_folder, load_gtsrb, load_rtsd_cis
 from src.fly_model import TorchLinearMBON
+from src.run_utils import make_logistic_regression
 
 
 def _safe_rb_split(Z: np.ndarray, y: np.ndarray, test_size: float = 0.25, seed: int = 42):
@@ -73,7 +73,7 @@ def main() -> None:
         Z_tr, Z_val, y_tr, y_val = _safe_rb_split(Z_rb, y_rb, test_size=0.25, seed=42)
         mbon = make_pipeline(
             StandardScaler(with_mean=False),
-            LogisticRegression(alpha=2.0, max_iter=500),
+            make_logistic_regression(alpha=2.0, max_iter=500),
         )
         mbon.fit(Z_tr, y_tr)
         preds = mbon.predict(Z_val)
