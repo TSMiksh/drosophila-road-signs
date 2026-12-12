@@ -2,13 +2,21 @@
   "FlyWire v783 Connectome": {
     "accuracy": 0.8265151515151515,
     "macro_f1": 0.8284223275688163,
-    "n_synapses": 1749080,
+    "n_connections": 1749080,
+    "absolute_connectivity_weight": 10235783.0,
+    "rewired_fraction": 0.0,
+    "n_excitatory": 901403,
+    "n_inhibitory": 847677,
     "active_pct": 33.99
   },
   "Shuffled Connectome": {
-    "accuracy": 0.7964015151515151,
-    "macro_f1": 0.7961026679725047,
-    "n_synapses": 1749080,
-    "active_pct": 63.3
+    "accuracy": 0.8509469696969697,
+    "macro_f1": 0.8588141111738576,
+    "n_connections": 1749080,
+    "absolute_connectivity_weight": 10235783.0,
+    "rewired_fraction": 0.9997633041370321,
+    "n_excitatory": 901403,
+    "n_inhibitory": 847677,
+    "active_pct": 57.16
   }
 }
